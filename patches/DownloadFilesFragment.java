@@ -495,19 +495,19 @@ public class DownloadFilesFragment extends Fragment {
                 ? (remainingBytes + bytesPerSecond - 1L) / bytesPerSecond : -1L;
 
         StringBuilder details = new StringBuilder(phase);
-        details.append("\\n").append(formatBytes(completedBytes))
+        details.append("\n").append(formatBytes(completedBytes))
                 .append(" / ").append(formatBytes(totalBytes));
         if (totalFiles > 0) {
             if (completedFiles < 0) {
-                details.append("\\nФайлов к установке: ").append(totalFiles);
+                details.append("\nФайлов к установке: ").append(totalFiles);
             } else {
-                details.append("\\nФайлов распаковано: ").append(completedFiles)
+                details.append("\nФайлов распаковано: ").append(completedFiles)
                         .append(" из ").append(totalFiles)
-                        .append("\\nОсталось файлов: ").append(Math.max(0, totalFiles - completedFiles));
+                        .append("\nОсталось файлов: ").append(Math.max(0, totalFiles - completedFiles));
             }
         }
         if (bytesPerSecond > 0L) {
-            details.append("\\nСкорость: ").append(formatBytes(bytesPerSecond)).append("/с");
+            details.append("\nСкорость: ").append(formatBytes(bytesPerSecond)).append("/с");
         }
 
         final String detailText = details.toString();
