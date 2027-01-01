@@ -87,10 +87,10 @@ jobs:
           cd "work/source/сурсы"
           patch --batch --forward -p1 -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch" || true
           # GNU patch may leave .orig/.rej sidecars beside Android resources.
-          find app/src/main -type f \\( -name '*.orig' -o -name '*.rej' \\) -delete
+          find app/src/main -type f -name '*.orig' -delete -o -type f -name '*.rej' -delete
           cd "$GITHUB_WORKSPACE"
           python3 patches/apply_russia_rp_cache_patch.py "work/source/сурсы"
-          find "work/source/сурсы/app/src/main" -type f \\( -name '*.orig' -o -name '*.rej' \\) -delete
+          find "work/source/сурсы/app/src/main" -type f -name '*.orig' -delete -o -type f -name '*.rej' -delete
           echo "Brand and cache integration patches applied; patch sidecars removed."
 
       - name: Inspect downloader, install check and native storage root
