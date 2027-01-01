@@ -1,0 +1,523 @@
+--- a/app/src/main/java/com/multirium/mobile/core/Samp.java
++++ b/app/src/main/java/com/multirium/mobile/core/Samp.java
+@@ -31,7 +31,7 @@
+ @Obfuscate
+ public class Samp extends GTASA implements HeightProvider.HeightListener {
+     public static final Companion Companion = new Companion();
+-    private static final String TAG = "EUROPA MOBILE";
++    private static final String TAG = "RUSSIA RP";
+     private static Samp instance;
+     public com.multirium.mobile.launcher.util.SelectedGameServer selectedServer;
+     private ServerGuiManager serverGui;
+--- a/app/src/main/java/com/multirium/mobile/gui/LoadingScreen.kt
++++ b/app/src/main/java/com/multirium/mobile/gui/LoadingScreen.kt
+@@ -7,8 +7,6 @@
+ import com.multirium.mobile.R
+ import com.multirium.mobile.launcher.LrMediaBackground
+ import com.multirium.mobile.launcher.LrScaledLayout
+-import com.bumptech.glide.Glide
+-import com.bumptech.glide.RequestManager
+ import android.widget.FrameLayout
+ import com.multirium.mobile.databinding.GameLoadScreenBinding
+ import org.json.JSONObject
+@@ -17,20 +15,15 @@
+     private var binding: GameLoadScreenBinding? = null
+     private var activity: Activity? = null
+     private var root: ViewGroup? = null
+-    private var gifRequests: RequestManager? = null
+ 
+     override fun onShow(data: JSONObject?) {
+         if (binding!!.root.parent == null) {
+             root!!.addView(binding!!.root)
+-            gifRequests = Glide.with(binding!!.lr41LoadingSpider)
+-            gifRequests?.asGif()?.load(R.raw.loading_halloween_spider)?.into(binding!!.lr41LoadingSpider)
+         }
+     }
+ 
+     override fun onClose() {
+         if (binding!!.root.parent != null) {
+-            gifRequests?.clear(binding!!.lr41LoadingSpider)
+-            gifRequests = null
+             root!!.removeView(binding!!.root)
+         }
+     }
+@@ -49,8 +42,8 @@
+             screen.binding =
+                 GameLoadScreenBinding.inflate(LayoutInflater.from(activity), root, false)
+             val context = requireNotNull(activity)
+-            val media = LrMediaBackground(context, R.drawable.lr40_lr_loading_poster,
+-                R.raw.game_loading_screen_video, R.raw.liverussia_music_loading)
++            val media = LrMediaBackground(context, R.drawable.lr40_lr_main_poster,
++                R.raw.launcher_main_screen_video, R.raw.liverussia_music_launcher)
+             (screen.binding!!.root as LrScaledLayout).setEdgeAnchored(true)
+             (screen.binding!!.root as FrameLayout).addView(media, 0, FrameLayout.LayoutParams(-1, -1))
+             return screen
+--- a/app/src/main/java/com/multirium/mobile/gui/hud/HudManager.java
++++ b/app/src/main/java/com/multirium/mobile/gui/hud/HudManager.java
+@@ -53,7 +53,7 @@
+     private boolean externalPerformance = false;
+     private int lastHealth = -1;
+     private int lastArmour = -1;
+-    private String playerName = "EUROPA MOBILE";
++    private String playerName = "RUSSIA RP";
+     private int playerId = 0;
+     private boolean isTimeUpdaterRunning = false;
+ 
+@@ -187,7 +187,7 @@
+             }
+             reader.close();
+ 
+-            if (rawName == null || rawName.equals("EUROPA MOBILE")) {
++            if (rawName == null || rawName.equals("RUSSIA RP")) {
+                 reader = new BufferedReader(new FileReader(file));
+                 boolean inClientSection = false;
+                 while ((line = reader.readLine()) != null) {
+@@ -218,7 +218,7 @@
+ 
+     private String formatPlayerName(String rawName) {
+         if (rawName == null || rawName.isEmpty()) {
+-            return "EUROPA MOBILE";
++            return "RUSSIA RP";
+         }
+         String formatted = rawName.replace('_', ' ');
+         return formatted.toUpperCase(Locale.getDefault());
+--- a/app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt
++++ b/app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt
+@@ -193,6 +193,7 @@
+         }
+         launcherContainerBinding!!.loader.visibility = View.GONE
+         launcherContainerBinding.loaderTitle.visibility = View.GONE
++        launcherContainerBinding.splashOverlay.visibility = View.GONE
+         val findFragmentById = supportFragmentManager.findFragmentById(R.id.fragmentContainer)
+         if (findFragmentById != null) {
+             cls = findFragmentById.javaClass
+--- a/app/src/main/java/com/multirium/mobile/launcher/MainScreen.java
++++ b/app/src/main/java/com/multirium/mobile/launcher/MainScreen.java
+@@ -112,8 +112,8 @@
+     private int clickSoundId = 0;
+     private volatile boolean clickSoundLoaded = false;
+ 
+-    private static final String TG_GROUP_URL = "https://t.me/berg_russia";
+-    private static final String VK_URL = "https://vk.com/berg_russia";
++    private static final String TG_GROUP_URL = "";
++    private static final String VK_URL = "";
+     private static final String SUPPORT_URL = "https://example.com/";
+     private static final String TOPUP_URL = "https://example.com/donate";
+ 
+@@ -252,7 +252,7 @@
+             public int selected(){return selectedSlot;}
+             public String nick(int slot){return getSlotNick(slot);}
+             public boolean empty(int slot){return isSlotEmpty(slot);}
+-            public String serverName(){return activity.getSharedPreferences("server_prefs",Context.MODE_PRIVATE).getString("serverName","EUROPA MOBILE #1");}
++            public String serverName(){return activity.getSharedPreferences("server_prefs",Context.MODE_PRIVATE).getString("serverName","RUSSIA RP | #1");}
+             public void select(int slot){
+                 selectedSlot=clampSlot(slot);launcherPrefs.edit().putInt(KEY_SELECTED_SLOT,selectedSlot).apply();
+                 if(isSlotEmpty(selectedSlot)){updateSlotsListUI();createCharacterController.show(selectedSlot);}
+@@ -262,7 +262,7 @@
+             public void logout(){clearSlot(selectedSlot);resetClientNickToDefault();}
+             public void proceed(){onPlayPressed();}
+             public void server(){toast("Выбор сервера доступен до запуска игры");}
+-            public void social(String name){if("tg".equals(name))openUrl(TG_GROUP_URL);else if("vk".equals(name))openUrl(VK_URL);else toast("Ссылка сообщества не настроена");}
++            public void social(String name){toast("Ссылка сообщества RUSSIA RP ещё не настроена");}
+             public void click(View v){playClickSound();hapticTick(v);}
+         });
+         mMainLayout.addView(lrPanel,new ConstraintLayout.LayoutParams(-1,-1));
+@@ -359,8 +359,8 @@
+             logoutSelectedSlotFancy();
+         });
+ 
+-        if (btnTg != null) btnTg.setOnClickListener(v -> { click.onClick(v); openUrl(TG_GROUP_URL); });
+-        if (btnVk != null) btnVk.setOnClickListener(v -> { click.onClick(v); openUrl(VK_URL); });
++        if (btnTg != null) btnTg.setOnClickListener(v -> { click.onClick(v); toast("Ссылка Telegram ещё не настроена"); });
++        if (btnVk != null) btnVk.setOnClickListener(v -> { click.onClick(v); toast("Ссылка ВКонтакте ещё не настроена"); });
+         if (btnSupport != null) btnSupport.setOnClickListener(v -> { click.onClick(v); openUrl(SUPPORT_URL); });
+ 
+         if (btnBalancePlus != null) btnBalancePlus.setOnClickListener(v -> {
+--- a/app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java
++++ b/app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java
+@@ -240,7 +240,7 @@
+             public int selected(){return selectedSlot;}
+             public String nick(int slot){return getSlotNick(slot);}
+             public boolean empty(int slot){return isSlotEmpty(slot);}
+-            public String serverName(){return requireActivity().getSharedPreferences("server_prefs",Context.MODE_PRIVATE).getString("serverName","EUROPA MOBILE #1");}
++            public String serverName(){return requireActivity().getSharedPreferences("server_prefs",Context.MODE_PRIVATE).getString("serverName","RUSSIA RP | #1");}
+             public void select(int slot){selectSlot(slot,false);}
+             public void clear(int slot){onClearSlotPressed(slot);}
+             public void logout(){clearSlot(selectedSlot);resetClientNickToDefault();}
+@@ -250,9 +250,7 @@
+             }
+             public void server(){openServerSelectionFragment();}
+             public void social(String name){
+-                String url="tg".equals(name)?"https://t.me/berg_russia":"vk".equals(name)?"https://vk.com/berg_russia":null;
+-                if(url==null){toast("Ссылка сообщества не настроена");return;}
+-                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}catch(Exception e){toast("Не удалось открыть ссылку");}
++                toast("Ссылка сообщества RUSSIA RP ещё не настроена");
+             }
+             public void click(View v){playClickSound();hapticTick(v);}
+         });
+@@ -575,7 +573,7 @@
+     public final void updateServerUI() {
+         SharedPreferences prefs = requireActivity().getSharedPreferences("server_prefs", Context.MODE_PRIVATE);
+         int serverId = prefs.getInt("serverId", 1);
+-        String serverName = prefs.getString("serverName", "EUROPA MOBILE #1");
++        String serverName = prefs.getString("serverName", "RUSSIA RP | #1");
+         int onlinePlayers = prefs.getInt("onlinePlayers", 0);
+         int maxPlayers = prefs.getInt("maxPlayers", 1000);
+         boolean isAvailable = prefs.getBoolean("isAvailable", true);
+--- a/app/src/main/res/drawable/rrp_gold_accent.xml
++++ b/app/src/main/res/drawable/rrp_gold_accent.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <corners android:radius="3dp" />
++    <gradient android:angle="0" android:startColor="#FFF2C36B" android:endColor="#FFD89A35" android:type="linear" />
++</shape>
+--- a/app/src/main/res/drawable/rrp_loading_scrim.xml
++++ b/app/src/main/res/drawable/rrp_loading_scrim.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#E90A0D12" />
++</shape>
+--- a/app/src/main/res/drawable/rrp_splash_scrim.xml
++++ b/app/src/main/res/drawable/rrp_splash_scrim.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <gradient
++        android:angle="0"
++        android:startColor="#E90B1018"
++        android:centerColor="#A6111722"
++        android:endColor="#40111722"
++        android:type="linear" />
++</shape>
+--- a/app/src/main/res/layout/game_load_screen.xml
++++ b/app/src/main/res/layout/game_load_screen.xml
+@@ -1,6 +1,81 @@
+-<?xml version='1.0' encoding='utf-8'?>
+-<com.multirium.mobile.launcher.LrScaledLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:layoutDirection="ltr" android:background="#111111" android:clickable="true" android:focusableInTouchMode="true" android:clipChildren="true">
+-  <View android:id="@+id/lr41_loading_fade" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginLeft="0px" android:layout_marginTop="0px" android:layout_gravity="top|left" android:background="@drawable/lr41_loading_fade" />
+-  <TextView android:id="@+id/gameStatus" android:layout_width="577px" android:layout_height="61px" android:layout_marginLeft="1100px" android:layout_marginTop="696px" android:layout_gravity="top|left" android:text="Загрузка игры..." android:textSize="34px" android:textColor="#FF59A9D2" android:includeFontPadding="false" android:gravity="center_vertical|right" android:fontFamily="@font/visby_round_cf_extra_bold" android:textStyle="normal" android:singleLine="true" android:ellipsize="end" android:clickable="false" android:focusable="false" />
+-  <ImageView android:id="@+id/lr41_loading_spider" android:layout_width="111px" android:layout_height="111px" android:layout_marginLeft="1695px" android:layout_marginTop="678px" android:layout_gravity="top|left" android:scaleType="fitCenter" android:contentDescription="Анимация загрузки" />
++<?xml version="1.0" encoding="utf-8"?>
++<com.multirium.mobile.launcher.LrScaledLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:layoutDirection="ltr"
++    android:background="#111111"
++    android:clickable="true"
++    android:focusableInTouchMode="true"
++    android:clipChildren="true">
++
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:layout_gravity="top|left"
++        android:background="@drawable/lr41_loading_fade" />
++
++    <View
++        android:layout_width="7px"
++        android:layout_height="112px"
++        android:layout_gravity="top|left"
++        android:layout_marginLeft="120px"
++        android:layout_marginTop="690px"
++        android:background="@drawable/rrp_gold_accent" />
++
++    <TextView
++        android:id="@+id/gameBrand"
++        android:layout_width="760px"
++        android:layout_height="74px"
++        android:layout_gravity="top|left"
++        android:layout_marginLeft="155px"
++        android:layout_marginTop="687px"
++        android:fontFamily="@font/akrobat_extra_bold"
++        android:includeFontPadding="false"
++        android:letterSpacing="0.04"
++        android:text="RUSSIA RP"
++        android:textColor="#FFFFFFFF"
++        android:textSize="58px"
++        android:textStyle="bold" />
++
++    <TextView
++        android:id="@+id/gameBrandCaption"
++        android:layout_width="760px"
++        android:layout_height="42px"
++        android:layout_gravity="top|left"
++        android:layout_marginLeft="158px"
++        android:layout_marginTop="758px"
++        android:fontFamily="@font/akrobat_extra_bold"
++        android:includeFontPadding="false"
++        android:letterSpacing="0.12"
++        android:text="ТВОЯ ИСТОРИЯ НАЧИНАЕТСЯ ЗДЕСЬ"
++        android:textColor="#CBD3DC"
++        android:textSize="23px" />
++
++    <com.airbnb.lottie.LottieAnimationView
++        android:id="@+id/rrpLoadingProgress"
++        android:layout_width="88px"
++        android:layout_height="88px"
++        android:layout_gravity="top|left"
++        android:layout_marginLeft="1692px"
++        android:layout_marginTop="699px"
++        app:lottie_autoPlay="true"
++        app:lottie_loop="true"
++        app:lottie_rawRes="@raw/loader_screen_progress" />
++
++    <TextView
++        android:id="@+id/gameStatus"
++        android:layout_width="560px"
++        android:layout_height="44px"
++        android:layout_gravity="top|left"
++        android:layout_marginLeft="1115px"
++        android:layout_marginTop="805px"
++        android:fontFamily="@font/visby_round_cf_extra_bold"
++        android:gravity="center_vertical|right"
++        android:includeFontPadding="false"
++        android:singleLine="true"
++        android:ellipsize="end"
++        android:text="Загрузка игры..."
++        android:textColor="#FFF1C875"
++        android:textSize="27px" />
+ </com.multirium.mobile.launcher.LrScaledLayout>
+--- a/app/src/main/res/layout/launcher_container.xml
++++ b/app/src/main/res/layout/launcher_container.xml
+@@ -1,10 +1,152 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<androidx.constraintlayout.widget.ConstraintLayout android:id="@+id/launcherContainer" android:layout_width="fill_parent" android:layout_height="fill_parent"
+-  xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+-    <ImageView android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/game_loading_screen" android:scaleType="centerCrop" />
+-    <ImageView android:layout_width="fill_parent" android:layout_height="fill_parent" android:src="@drawable/launcher_init_bg" android:scaleType="centerCrop" android:alpha="0.9" />
+-    <com.airbnb.lottie.LottieAnimationView android:id="@id/loader" android:layout_width="0.0dip" android:layout_height="0.0dip" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintDimensionRatio="1:1" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintHeight_percent="0.07" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintVertical_bias="0.45" app:lottie_autoPlay="true" app:lottie_loop="true" app:lottie_rawRes="@raw/loader_screen_progress" />
+-    <TextView android:textSize="@dimen/_13sdp" android:textColor="@color/white" android:id="@id/loaderTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="@dimen/_13sdp" android:text="оЖИДАНИЕ загрузки" android:textAllCaps="true" android:fontFamily="@font/akrobat_extra_bold" app:layout_constraintEnd_toEndOf="@id/loader" app:layout_constraintStart_toStartOf="@id/loader" app:layout_constraintTop_toBottomOf="@id/loader" />
+-    <FrameLayout android:id="@+id/fragmentContainer" android:layout_width="fill_parent" android:layout_height="fill_parent" />
+-    <FrameLayout android:id="@+id/popupContainer" android:layout_width="fill_parent" android:layout_height="fill_parent" />
++<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/launcherContainer"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <ImageView
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:scaleType="centerCrop"
++        android:src="@drawable/game_loading_screen" />
++
++    <ImageView
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:alpha="0.92"
++        android:scaleType="centerCrop"
++        android:src="@drawable/launcher_init_bg" />
++
++    <FrameLayout
++        android:id="@+id/fragmentContainer"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent" />
++
++    <FrameLayout
++        android:id="@+id/popupContainer"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent" />
++
++    <androidx.constraintlayout.widget.ConstraintLayout
++        android:id="@+id/splashOverlay"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:background="@drawable/rrp_splash_scrim"
++        android:clickable="true"
++        android:focusable="true">
++
++        <androidx.constraintlayout.widget.Guideline
++            android:id="@+id/splashLeftGuide"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="vertical"
++            app:layout_constraintGuide_percent="0.07" />
++
++        <androidx.constraintlayout.widget.Guideline
++            android:id="@+id/splashBrandTopGuide"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="horizontal"
++            app:layout_constraintGuide_percent="0.34" />
++
++        <androidx.constraintlayout.widget.Guideline
++            android:id="@+id/splashFooterGuide"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:orientation="horizontal"
++            app:layout_constraintGuide_percent="0.94" />
++
++        <View
++            android:id="@+id/splashBrandMark"
++            android:layout_width="5dp"
++            android:layout_height="48dp"
++            android:background="@drawable/rrp_gold_accent"
++            app:layout_constraintStart_toStartOf="@id/splashLeftGuide"
++            app:layout_constraintTop_toTopOf="@id/splashBrandTopGuide"
++            app:layout_constraintBottom_toBottomOf="@id/splashBrand" />
++
++        <TextView
++            android:id="@+id/splashBrand"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_marginStart="18dp"
++            android:fontFamily="@font/akrobat_extra_bold"
++            android:includeFontPadding="false"
++            android:letterSpacing="0.04"
++            android:text="RUSSIA RP"
++            android:textColor="#FFFFFFFF"
++            android:textSize="34sp"
++            android:textStyle="bold"
++            app:layout_constraintStart_toEndOf="@id/splashBrandMark"
++            app:layout_constraintTop_toTopOf="@id/splashBrandTopGuide"
++            app:layout_constraintWidth_percent="0.53" />
++
++        <TextView
++            android:id="@+id/splashSubtitle"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="8dp"
++            android:fontFamily="@font/akrobat_extra_bold"
++            android:includeFontPadding="false"
++            android:letterSpacing="0.13"
++            android:text="ТВОЯ ИСТОРИЯ НАЧИНАЕТСЯ ЗДЕСЬ"
++            android:textColor="#D8E0E9"
++            android:textSize="12sp"
++            app:layout_constraintStart_toStartOf="@id/splashBrand"
++            app:layout_constraintTop_toBottomOf="@id/splashBrand"
++            app:layout_constraintWidth_percent="0.6" />
++
++        <com.airbnb.lottie.LottieAnimationView
++            android:id="@+id/loader"
++            android:layout_width="54dp"
++            android:layout_height="54dp"
++            app:layout_constraintBottom_toBottomOf="parent"
++            app:layout_constraintEnd_toEndOf="parent"
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toTopOf="parent"
++            app:layout_constraintVertical_bias="0.78"
++            app:lottie_autoPlay="true"
++            app:lottie_loop="true"
++            app:lottie_rawRes="@raw/loader_screen_progress" />
++
++        <TextView
++            android:id="@+id/loaderTitle"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="10dp"
++            android:fontFamily="@font/akrobat_extra_bold"
++            android:includeFontPadding="false"
++            android:letterSpacing="0.08"
++            android:text="ПОДГОТАВЛИВАЕМ МИР"
++            android:textAllCaps="true"
++            android:textColor="#F3F5F8"
++            android:textSize="12sp"
++            app:layout_constraintEnd_toEndOf="@id/loader"
++            app:layout_constraintStart_toStartOf="@id/loader"
++            app:layout_constraintTop_toBottomOf="@id/loader" />
++
++        <TextView
++            android:id="@+id/splashFooter"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++
++            android:fontFamily="sans-serif-medium"
++            android:letterSpacing="0.08"
++            android:text="ОФИЦИАЛЬНЫЙ ИГРОВОЙ КЛИЕНТ"
++            android:textColor="#AEB8C5"
++            android:textSize="9sp"
++            app:layout_constraintBottom_toBottomOf="@id/splashFooterGuide"
++            app:layout_constraintStart_toStartOf="@id/splashLeftGuide" />
++
++        <View
++            android:id="@+id/splashFooterLine"
++            android:layout_width="74dp"
++            android:layout_height="2dp"
++            android:layout_marginStart="12dp"
++            android:background="@drawable/rrp_gold_accent"
++            app:layout_constraintBottom_toBottomOf="@id/splashFooter"
++            app:layout_constraintStart_toEndOf="@id/splashFooter"
++            app:layout_constraintTop_toTopOf="@id/splashFooter" />
++    </androidx.constraintlayout.widget.ConstraintLayout>
+ </androidx.constraintlayout.widget.ConstraintLayout>
+--- a/app/src/main/res/layout/launcher_main.xml
++++ b/app/src/main/res/layout/launcher_main.xml
+@@ -368,9 +368,40 @@
+         android:id="@+id/loader"
+         android:layout_width="match_parent"
+         android:layout_height="match_parent"
+-        android:background="#e6000000"
++        android:background="@drawable/rrp_loading_scrim"
+         android:clickable="true"
+         android:visibility="gone">
++
++        <TextView
++            android:id="@+id/loaderBrand"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:fontFamily="@font/akrobat_extra_bold"
++            android:includeFontPadding="false"
++            android:letterSpacing="0.05"
++            android:text="RUSSIA RP"
++            android:textColor="#FFF4F6F8"
++            android:textSize="30sp"
++            android:textStyle="bold"
++            app:layout_constraintBottom_toTopOf="@+id/loaderProgress"
++            app:layout_constraintEnd_toEndOf="parent"
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toTopOf="parent"
++            app:layout_constraintVertical_bias="0.39" />
++
++        <TextView
++            android:id="@+id/loaderCaption"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_marginTop="7dp"
++            android:fontFamily="sans-serif-medium"
++            android:letterSpacing="0.10"
++            android:text="СОЕДИНЯЕМ С ТВОИМ МИРОМ"
++            android:textColor="#BFC8D3"
++            android:textSize="9sp"
++            app:layout_constraintEnd_toEndOf="parent"
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toBottomOf="@id/loaderTitle" />
+ 
+         <com.airbnb.lottie.LottieAnimationView
+             android:id="@+id/loaderProgress"
+@@ -393,10 +424,11 @@
+             android:layout_height="wrap_content"
+             android:layout_marginTop="13dp"
+             android:fontFamily="@font/akrobat_extra_bold"
+-            android:text="оЖИДАНИЕ загрузки"
++            android:text="ПОДГОТОВКА К ЗАПУСКУ"
+             android:textAllCaps="true"
++            android:letterSpacing="0.08"
+             android:textColor="@color/white"
+-            android:textSize="13sp"
++            android:textSize="14sp"
+             app:layout_constraintEnd_toEndOf="@+id/loaderProgress"
+             app:layout_constraintStart_toStartOf="@+id/loaderProgress"
+             app:layout_constraintTop_toBottomOf="@+id/loaderProgress" />
+--- a/app/src/main/res/layout/lr40_launcher_main.xml
++++ b/app/src/main/res/layout/lr40_launcher_main.xml
+@@ -1,5 +1,8 @@
+ <?xml version='1.0' encoding='utf-8'?>
+ <com.multirium.mobile.launcher.LrScaledLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:clipChildren="false" android:clipToPadding="false" android:layoutDirection="ltr" android:clickable="true" android:focusableInTouchMode="true" android:background="#111111">
++  <View android:id="@+id/lr40_brand_mark" android:layout_width="7px" android:layout_height="108px" android:layout_marginLeft="145px" android:layout_marginTop="345px" android:layout_gravity="top|left" android:background="@drawable/rrp_gold_accent" />
++  <TextView android:id="@+id/lr40_brand_title" android:layout_width="850px" android:layout_height="104px" android:layout_marginLeft="178px" android:layout_marginTop="342px" android:layout_gravity="top|left" android:textSize="78px" android:textColor="#FFFFFFFF" android:includeFontPadding="false" android:gravity="center_vertical|left" android:fontFamily="@font/akrobat_extra_bold" android:letterSpacing="0.04" android:padding="0px" android:singleLine="true" android:text="RUSSIA RP" android:ellipsize="end" android:textStyle="bold" />
++  <TextView android:id="@+id/lr40_brand_caption" android:layout_width="780px" android:layout_height="46px" android:layout_marginLeft="181px" android:layout_marginTop="450px" android:layout_gravity="top|left" android:textSize="25px" android:textColor="#D9E1E9" android:includeFontPadding="false" android:gravity="center_vertical|left" android:fontFamily="@font/akrobat_extra_bold" android:letterSpacing="0.12" android:padding="0px" android:singleLine="true" android:text="ТВОЯ ИСТОРИЯ НАЧИНАЕТСЯ ЗДЕСЬ" android:ellipsize="end" />
+   <View android:id="@+id/lr40_user_bg" android:layout_width="328px" android:layout_height="63px" android:layout_marginLeft="55px" android:layout_marginTop="32px" android:layout_gravity="top|left" android:clickable="true" android:focusable="true" android:background="@drawable/lr40_lr_user_panel" />
+   <ImageView android:id="@+id/lr40_user_icon" android:layout_width="34px" android:layout_height="34px" android:layout_marginLeft="138px" android:layout_marginTop="47px" android:layout_gravity="top|left" android:clickable="true" android:focusable="true" android:src="@drawable/lr40_launcher_main_user_icon" android:scaleType="fitCenter" android:contentDescription="Профиль" />
+   <TextView android:id="@+id/lr40_user_name" android:layout_width="188px" android:layout_height="61px" android:layout_marginLeft="183px" android:layout_marginTop="33px" android:layout_gravity="top|left" android:clickable="true" android:focusable="true" android:textSize="23px" android:textColor="#FFFFFFFF" android:includeFontPadding="false" android:gravity="center_vertical|left" android:fontFamily="@font/akrobat_extra_bold" android:padding="0px" android:singleLine="true" android:text="ПРОФИЛЬ" android:ellipsize="end" android:textStyle="bold" />
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">AXIOM V52</string>
++    <string name="app_name">RUSSIA RP</string>
+     <string name="abc_action_bar_home_description">Navigate home</string>
+     <string name="abc_action_bar_up_description">Navigate up</string>
+     <string name="abc_action_menu_overflow_description">More options</string>
