@@ -295,8 +295,8 @@ samp_text = replace_once(samp_text,
     '        BootDiagnostics.mark("initializeSAMP begin");\n        try {\n            initializeSAMP();\n            BootDiagnostics.mark("initializeSAMP returned");\n        } catch (UnsatisfiedLinkError e5) {\n            BootDiagnostics.mark("initializeSAMP UnsatisfiedLinkError: " + Log.getStackTraceString(e5));\n            Log.e(TAG, e5.getMessage());\n        }',
     "Samp native init markers")
 samp_text = replace_once(samp_text,
-    '    public void exitGame() {\n        // JNI calls this from the engine thread.',
-    '    public void exitGame() {\n        BootDiagnostics.mark("exitGame requested by native client");\n        // JNI calls this from the engine thread.',
+    '    public void exitGame() {\n        // JNI can call this from the engine thread. Keep Activity operations on UI.',
+    '    public void exitGame() {\n        BootDiagnostics.mark("exitGame requested by native client");\n        // JNI can call this from the engine thread. Keep Activity operations on UI.',
     "Samp exit marker")
 samp_text = replace_once(samp_text,
     '    public void onDestroy() {\n        // Also handle a task removed from Recents',
