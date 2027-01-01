@@ -216,7 +216,7 @@ new_rotation = """void CObject::InstantRotate(float x, float y, float z)
 if rotation_text.count(old_rotation) != 1:
     raise SystemExit("ObjectMP.cpp InstantRotate SCM block was not found exactly once")
 rotation_file.write_text(rotation_text.replace(old_rotation, new_rotation, 1),
-                         encoding="utf-8", newline="\\n")
+                         encoding="utf-8", newline="\n")
 
 # The native engine previously ignored the selected-server preference and connected
 # to a hard-coded legacy endpoint. Point the actual RakNet connection at Piter.
