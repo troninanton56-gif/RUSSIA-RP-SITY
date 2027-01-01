@@ -194,6 +194,30 @@ server_block = """        // RUSSIA RP primary server: Piter.
 activity_text = activity_text[:start] + server_block + activity_text[end:]
 activity_file.write_text(activity_text, encoding="utf-8", newline="\n")
 
+
+# Avoid the SCM rotation opcode for streamed network objects. The crash report
+# enters ProcessCommands200To299 while the object pool is being initialized.
+rotation_file = source_root / "app/src/main/cpp/multirium/game/net/ObjectMP.cpp"
+rotation_text = rotation_file.read_text(encoding="utf-8")
+old_rotation = """void CObject::InstantRotate(float x, float y, float z)
+{
+    if (m_pEntity)
+    {
+        ScriptCommand(&set_object_rotation, m_dwGTAId, x, y, z);
+    }
+}"""
+new_rotation = """void CObject::InstantRotate(float x, float y, float z)
+{
+    // Avoid the unsafe SCM set_object_rotation call during network streaming.
+    // Rotation is temporarily deferred; position and object creation remain active.
+    if (!m_pEntity) return;
+    Log("[NETOBJ] SCM rotation skipped id=%u", m_dwGTAId);
+}"""
+if rotation_text.count(old_rotation) != 1:
+    raise SystemExit("ObjectMP.cpp InstantRotate SCM block was not found exactly once")
+rotation_file.write_text(rotation_text.replace(old_rotation, new_rotation, 1),
+                         encoding="utf-8", newline="\\n")
+
 # The native engine previously ignored the selected-server preference and connected
 # to a hard-coded legacy endpoint. Point the actual RakNet connection at Piter.
 native_main = source_root / "app/src/main/cpp/multirium/main.cpp"
