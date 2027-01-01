@@ -1,0 +1,452 @@
+package com.multirium.mobile.launcher.fragments;
+
+import android.content.Context;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
+import androidx.constraintlayout.widget.ConstraintLayout;
+import androidx.fragment.app.Fragment;
+
+import com.multirium.mobile.R;
+import com.multirium.mobile.databinding.LauncherDownloadBinding;
+import com.multirium.mobile.launcher.Utils;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class DownloadFilesFragment extends Fragment {
+    private static final String DOWNLOAD_URL =
+            "https://github.com/troninanton56-gif/RUSSIA-RP-SITY/releases/download/v1.0.0/files.zip";
+    private static final String EXPECTED_SHA256 =
+            "e4c479afb78f664c53c8d17f0e782f8c3f5733dbc97a710ecea24a1c8a6e1ccd";
+    private static final long EXPECTED_ZIP_BYTES = 932534325L;
+    private static final long EXPECTED_UNPACKED_BYTES = 1909102212L;
+    private static final long FREE_SPACE_MARGIN = 128L * 1024L * 1024L;
+    private static final int BUFFER_SIZE = 64 * 1024;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile boolean destroyed;
+    private LauncherDownloadBinding binding;
+
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container,
+                             Bundle savedInstanceState) {
+        binding = LauncherDownloadBinding.inflate(inflater, container, false);
+        ConstraintLayout root = binding.getRoot();
+        binding.progressBar.setProgress(0);
+        binding.loadingPercent.setText("0%");
+        binding.loadingText.setText("Подготовка загрузки RUSSIA RP...");
+        startDownload();
+        return root;
+    }
+
+    private void startDownload() {
+        final Context context = requireContext().getApplicationContext();
+        final File base = context.getExternalFilesDir(null);
+        if (base == null || (!base.isDirectory() && !base.mkdirs())) {
+            showError("Не удалось открыть память приложения");
+            return;
+        }
+
+        if (Utils.hasNewCache(base)) {
+            Utils.prepareClientSettings(context);
+            showInstalled();
+            return;
+        }
+
+        final long requiredSpace = EXPECTED_ZIP_BYTES + EXPECTED_UNPACKED_BYTES + FREE_SPACE_MARGIN;
+        if (base.getUsableSpace() < requiredSpace) {
+            showError("Нужно освободить минимум 2,8 ГБ памяти и повторить загрузку");
+            return;
+        }
+
+        final File zipFile = new File(base, ".russia-rp-cache.zip");
+        final File stageDir = new File(base, ".russia-rp-cache-staging");
+        final File backupDir = new File(base, ".russia-rp-cache-backup");
+
+        Thread worker = new Thread(() -> {
+            try {
+                deleteRecursively(stageDir);
+                deleteRecursively(backupDir);
+                if (zipFile.exists() && !zipFile.delete()) {
+                    throw new IOException("Не удалось очистить предыдущую загрузку");
+                }
+
+                downloadArchive(zipFile);
+                verifyArchive(zipFile);
+                extractToStage(zipFile, stageDir);
+                installStage(context, base, stageDir, backupDir);
+
+                Utils.prepareClientSettings(context);
+                if (!Utils.hasNewCache(base)) {
+                    throw new IOException("Кэш распакован, но движок не видит models/imglist.dat");
+                }
+                File settings = new File(base, "SAMP/settings.ini");
+                if (!settings.isFile()) {
+                    throw new IOException("Не удалось создать SAMP/settings.ini");
+                }
+
+                deleteRecursively(backupDir);
+                deleteRecursively(stageDir);
+                if (zipFile.exists() && !zipFile.delete()) {
+                    // Keeping a verified archive is harmless; it is removed on the next install.
+                }
+                postUi(this::showInstalled);
+            } catch (Exception error) {
+                deleteRecursively(stageDir);
+                rollbackInstall(base, backupDir);
+                if (zipFile.exists()) zipFile.delete();
+                final String message = safeMessage(error);
+                postUi(() -> showError(message));
+            }
+        }, "RUSSIA-RP-cache-installer");
+        worker.start();
+    }
+
+    private void downloadArchive(File zipFile) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        HttpURLConnection connection = null;
+        long downloaded = 0L;
+        try {
+            connection = (HttpURLConnection) new URL(DOWNLOAD_URL).openConnection();
+            connection.setInstanceFollowRedirects(true);
+            connection.setConnectTimeout(30000);
+            connection.setReadTimeout(120000);
+            connection.setRequestProperty("User-Agent", "RUSSIA-RP-Android-Launcher/1.0");
+            connection.setRequestProperty("Accept-Encoding", "identity");
+
+            int responseCode = connection.getResponseCode();
+            if (responseCode < 200 || responseCode >= 300) {
+                throw new IOException("Сервер загрузки ответил кодом " + responseCode);
+            }
+            long contentLength = connection.getContentLengthLong();
+            if (contentLength > 0 && contentLength != EXPECTED_ZIP_BYTES) {
+                throw new IOException("Размер архива не совпадает с опубликованным релизом");
+            }
+
+            try (InputStream input = new BufferedInputStream(connection.getInputStream());
+                 OutputStream output = new BufferedOutputStream(new FileOutputStream(zipFile))) {
+                byte[] buffer = new byte[BUFFER_SIZE];
+                int read;
+                long lastUiUpdate = 0L;
+                while ((read = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, read);
+                    digest.update(buffer, 0, read);
+                    downloaded += read;
+                    if (downloaded > EXPECTED_ZIP_BYTES) {
+                        throw new IOException("Сервер передал слишком много данных");
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - lastUiUpdate >= 250L) {
+                        lastUiUpdate = now;
+                        int percent = (int) Math.min(49L, downloaded * 50L / EXPECTED_ZIP_BYTES);
+                        postProgress("Загрузка игровых файлов...", percent);
+                    }
+                }
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+
+        if (downloaded != EXPECTED_ZIP_BYTES) {
+            throw new IOException("Загрузка прервалась: получено " + downloaded + " из " + EXPECTED_ZIP_BYTES + " байт");
+        }
+        String actualHash = toHex(digest.digest());
+        if (!EXPECTED_SHA256.equals(actualHash)) {
+            throw new IOException("Контрольная сумма кэша не совпала. Повторите загрузку.");
+        }
+        postProgress("Архив проверен. Распаковка...", 50);
+    }
+
+    private void verifyArchive(File zipFile) throws Exception {
+        if (!zipFile.isFile() || zipFile.length() != EXPECTED_ZIP_BYTES) {
+            throw new IOException("Файл кэша неполный");
+        }
+    }
+
+    /**
+     * The ZIP has one wrapper folder named "files/". The game engine's storage root is
+     * getExternalFilesDir(null), and it expects models/imglist.dat directly below that root.
+     * Strip only this wrapper level while extracting.
+     */
+    private void extractToStage(File zipFile, File stageDir) throws Exception {
+        if (!stageDir.mkdirs() && !stageDir.isDirectory()) {
+            throw new IOException("Не удалось подготовить папку распаковки");
+        }
+        File canonicalRoot = stageDir.getCanonicalFile();
+        String rootPrefix = canonicalRoot.getPath() + File.separator;
+        long written = 0L;
+        int entries = 0;
+
+        try (ZipInputStream input = new ZipInputStream(
+                new BufferedInputStream(new FileInputStream(zipFile)))) {
+            ZipEntry entry;
+            byte[] buffer = new byte[BUFFER_SIZE];
+            long lastUiUpdate = 0L;
+
+            while ((entry = input.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (name == null || name.isEmpty() || name.contains("\\")) {
+                    throw new IOException("Некорректный путь в архиве");
+                }
+                if (name.startsWith("/") || name.startsWith("\\")) {
+                    throw new IOException("Архив содержит абсолютный путь");
+                }
+
+                String relative;
+                if (name.equals("files/") || name.equals("files")) {
+                    input.closeEntry();
+                    continue;
+                } else if (name.startsWith("files/")) {
+                    relative = name.substring("files/".length());
+                } else {
+                    throw new IOException("Неожиданная структура кэша: " + name);
+                }
+
+                if (relative.isEmpty()) {
+                    input.closeEntry();
+                    continue;
+                }
+                String[] parts = relative.split("/");
+                for (String part : parts) {
+                    if ("..".equals(part) || ".".equals(part)) {
+                        throw new IOException("Архив содержит небезопасный путь");
+                    }
+                }
+
+                File outputFile = new File(stageDir, relative).getCanonicalFile();
+                if (!outputFile.getPath().startsWith(rootPrefix)) {
+                    throw new IOException("Выход файла за пределы папки распаковки");
+                }
+
+                if (entry.isDirectory()) {
+                    if (!outputFile.isDirectory() && !outputFile.mkdirs()) {
+                        throw new IOException("Не удалось создать папку кэша");
+                    }
+                } else {
+                    File parent = outputFile.getParentFile();
+                    if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+                        throw new IOException("Не удалось создать папку файла кэша");
+                    }
+                    try (OutputStream output = new BufferedOutputStream(new FileOutputStream(outputFile))) {
+                        int read;
+                        while ((read = input.read(buffer)) != -1) {
+                            output.write(buffer, 0, read);
+                            written += read;
+                            if (written > EXPECTED_UNPACKED_BYTES) {
+                                throw new IOException("Размер распакованных данных больше ожидаемого");
+                            }
+                            long now = System.currentTimeMillis();
+                            if (now - lastUiUpdate >= 250L) {
+                                lastUiUpdate = now;
+                                int percent = 50 + (int) Math.min(48L, written * 48L / EXPECTED_UNPACKED_BYTES);
+                                postProgress("Распаковка игровых файлов...", percent);
+                            }
+                        }
+                    }
+                    entries++;
+                }
+                input.closeEntry();
+            }
+        }
+
+        if (written != EXPECTED_UNPACKED_BYTES) {
+            throw new IOException("Распаковка неполная: " + written + " из " + EXPECTED_UNPACKED_BYTES + " байт");
+        }
+        if (entries != 217) {
+            throw new IOException("Количество файлов в кэше не совпадает: " + entries);
+        }
+
+        File models = new File(stageDir, "models/imglist.dat");
+        File archives = new File(stageDir, "Textures/archives.dat");
+        if (!models.isFile() || !archives.isFile()) {
+            throw new IOException("В архиве отсутствуют обязательные файлы models/imglist.dat или Textures/archives.dat");
+        }
+        postProgress("Проверка игровых файлов...", 99);
+    }
+
+    private void installStage(Context context, File base, File stageDir, File backupDir) throws Exception {
+        File[] children = stageDir.listFiles();
+        if (children == null || children.length == 0) {
+            throw new IOException("Распакованный кэш пуст");
+        }
+        if (!backupDir.mkdirs() && !backupDir.isDirectory()) {
+            throw new IOException("Не удалось подготовить резервную папку");
+        }
+
+        List<String> replaced = new ArrayList<>();
+        try {
+            for (File staged : children) {
+                String name = staged.getName();
+                if ("SAMP".equalsIgnoreCase(name)) {
+                    mergeMissingFiles(staged, new File(base, name));
+                    continue;
+                }
+
+                File target = new File(base, name);
+                File backup = new File(backupDir, name);
+                if (target.exists()) {
+                    if (!target.renameTo(backup)) {
+                        throw new IOException("Не удалось сохранить прежнюю папку " + name);
+                    }
+                }
+                if (!staged.renameTo(target)) {
+                    if (backup.exists()) backup.renameTo(target);
+                    throw new IOException("Не удалось установить папку " + name);
+                }
+                replaced.add(name);
+            }
+        } catch (Exception error) {
+            rollbackNamed(base, backupDir, replaced);
+            throw error;
+        }
+
+        Utils.prepareClientSettings(context);
+        if (!Utils.hasNewCache(base)) {
+            rollbackNamed(base, backupDir, replaced);
+            throw new IOException("Кэш не прошёл проверку после установки");
+        }
+        if (!new File(base, "SAMP/settings.ini").isFile()) {
+            rollbackNamed(base, backupDir, replaced);
+            throw new IOException("Не создался файл настроек игры");
+        }
+    }
+
+    private void mergeMissingFiles(File source, File target) throws IOException {
+        if (source.isDirectory()) {
+            if (!target.exists() && !target.mkdirs()) {
+                throw new IOException("Не удалось создать папку SAMP");
+            }
+            File[] children = source.listFiles();
+            if (children == null) return;
+            for (File child : children) {
+                mergeMissingFiles(child, new File(target, child.getName()));
+            }
+        } else if (!target.exists()) {
+            File parent = target.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("Не удалось создать папку настроек");
+            }
+            try (InputStream input = new FileInputStream(source);
+                 OutputStream output = new FileOutputStream(target)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
+            }
+        }
+    }
+
+    private void rollbackInstall(File base, File backupDir) {
+        if (backupDir == null || !backupDir.isDirectory()) return;
+        File[] backups = backupDir.listFiles();
+        if (backups == null) return;
+        for (File backup : backups) {
+            File current = new File(base, backup.getName());
+            deleteRecursively(current);
+            backup.renameTo(current);
+        }
+        deleteRecursively(backupDir);
+    }
+
+    private void rollbackNamed(File base, File backupDir, List<String> replaced) {
+        List<String> reverse = new ArrayList<>(replaced);
+        Collections.reverse(reverse);
+        for (String name : reverse) {
+            File current = new File(base, name);
+            File backup = new File(backupDir, name);
+            deleteRecursively(current);
+            if (backup.exists()) backup.renameTo(current);
+        }
+    }
+
+    private void postProgress(String text, int percent) {
+        postUi(() -> {
+            if (binding == null) return;
+            binding.loadingText.setText(text);
+            binding.loadingPercent.setText(String.format(Locale.US, "%d%%", percent));
+            binding.progressBar.setProgress(percent);
+        });
+    }
+
+    private void showInstalled() {
+        if (binding != null) {
+            binding.loadingText.setText("Кэш RUSSIA RP установлен");
+            binding.loadingPercent.setText("100%");
+            binding.progressBar.setProgress(100);
+        }
+        if (!isAdded()) return;
+        Toast.makeText(requireContext(), "Кэш установлен. Нажмите ИГРАТЬ.", Toast.LENGTH_LONG).show();
+        requireActivity().getSupportFragmentManager()
+                .beginTransaction()
+                .replace(R.id.fragmentContainer, new MainFragment())
+                .commit();
+    }
+
+    private void showError(String message) {
+        if (binding != null) {
+            binding.loadingText.setText(message);
+            binding.loadingPercent.setText("Ошибка");
+        }
+        if (isAdded()) {
+            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void postUi(Runnable action) {
+        mainHandler.post(() -> {
+            if (!destroyed) action.run();
+        });
+    }
+
+    private String safeMessage(Exception error) {
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) return "Не удалось установить кэш. Проверьте интернет и память.";
+        if (message.length() > 160) message = message.substring(0, 160);
+        return message;
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder result = new StringBuilder(bytes.length * 2);
+        for (byte value : bytes) result.append(String.format(Locale.US, "%02x", value & 0xff));
+        return result.toString();
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        file.delete();
+    }
+
+    @Override
+    public void onDestroyView() {
+        destroyed = true;
+        binding = null;
+        super.onDestroyView();
+    }
+}
