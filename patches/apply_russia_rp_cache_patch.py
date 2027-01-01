@@ -121,7 +121,7 @@ boot_target.write_text(boot_diagnostics_source, encoding="utf-8", newline="\n")
 object_file = source_root / "app/src/main/cpp/multirium/game/net/ObjectMP.cpp"
 object_text = object_file.read_text(encoding="utf-8")
 old_object_include = '#include "game/modelinfo/ModelInfo.h"'
-new_object_include = old_object_include + '\n#include "game/streaming/Streaming.h"'
+new_object_include = old_object_include + '\n#include "game/core/Streaming.h"'
 if object_text.count(old_object_include) != 1:
     raise SystemExit("ObjectMP.cpp model-info include was not found exactly once")
 object_text = object_text.replace(old_object_include, new_object_include, 1)
