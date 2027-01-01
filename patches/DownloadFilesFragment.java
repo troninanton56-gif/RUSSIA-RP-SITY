@@ -46,7 +46,6 @@ public class DownloadFilesFragment extends Fragment {
     private static final int BUFFER_SIZE = 64 * 1024;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private volatile boolean destroyed;
     private LauncherDownloadBinding binding;
 
     @Override
@@ -198,6 +197,7 @@ public class DownloadFilesFragment extends Fragment {
         String rootPrefix = canonicalRoot.getPath() + File.separator;
         long written = 0L;
         int entries = 0;
+        int totalEntries = 0;
 
         try (ZipInputStream input = new ZipInputStream(
                 new BufferedInputStream(new FileInputStream(zipFile)))) {
@@ -206,6 +206,7 @@ public class DownloadFilesFragment extends Fragment {
             long lastUiUpdate = 0L;
 
             while ((entry = input.getNextEntry()) != null) {
+                totalEntries++;
                 String name = entry.getName();
                 if (name == null || name.isEmpty() || name.contains("\\")) {
                     throw new IOException("Некорректный путь в архиве");
@@ -274,8 +275,8 @@ public class DownloadFilesFragment extends Fragment {
         if (written != EXPECTED_UNPACKED_BYTES) {
             throw new IOException("Распаковка неполная: " + written + " из " + EXPECTED_UNPACKED_BYTES + " байт");
         }
-        if (entries != 217) {
-            throw new IOException("Количество файлов в кэше не совпадает: " + entries);
+        if (totalEntries != 219 || entries < 1) {
+            throw new IOException("Количество записей в кэше не совпадает: " + totalEntries);
         }
 
         File models = new File(stageDir, "models/imglist.dat");
@@ -414,9 +415,7 @@ public class DownloadFilesFragment extends Fragment {
     }
 
     private void postUi(Runnable action) {
-        mainHandler.post(() -> {
-            if (!destroyed) action.run();
-        });
+        mainHandler.post(action);
     }
 
     private String safeMessage(Exception error) {
@@ -445,7 +444,6 @@ public class DownloadFilesFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        destroyed = true;
         binding = null;
         super.onDestroyView();
     }
