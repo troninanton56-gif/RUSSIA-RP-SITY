@@ -314,6 +314,41 @@ jobs:
                       print(f"{i}: {line}")
           PY
 
+      - name: Trace native script and object crash paths
+        run: |
+          python3 - <<'PY' | tee native-script-scan.txt
+          from pathlib import Path
+          import zipfile
+          root = Path("work/source/сурсы/app/src/main")
+          needles = ("GetDistanceFromCentreOfMassToBaseOfModel",
+                     "ProcessCommands200To299", "CreateObject", "CreateObjectPool",
+                     "GetObjectPool", "CObject::", "ScriptCommand", "RegisterCommand",
+                     "REGISTER_COMMAND", "m_pObject", "GetObject(", "FindObject(")
+          for base in (root / "cpp", root / "java", root / "assets"):
+              if not base.exists(): continue
+              for p in sorted(base.rglob("*")):
+                  if not p.is_file() or p.suffix.lower() not in (".cpp",".cc",".c",".h",".hpp",".java",".kt",".txt",".ini",".json",".lua",".scm"): continue
+                  try: lines=p.read_text(errors="replace").splitlines()
+                  except Exception: continue
+                  hits=[i for i,line in enumerate(lines) if any(n.lower() in line.lower() for n in needles)]
+                  if not hits: continue
+                  print("\\n===== MATCHES",p.relative_to(root),"=====")
+                  emitted=set()
+                  for i in hits:
+                      for j in range(max(0,i-8),min(len(lines),i+14)):
+                          if j not in emitted:
+                              print(f"{j+1}: {lines[j]}")
+                              emitted.add(j)
+          for archive in (Path("default.zip"), Path("files.zip")):
+              if not archive.is_file(): continue
+              with zipfile.ZipFile(archive) as z:
+                  print("\\n===== ARCHIVE SCRIPT/OBJECT FILES",archive,"=====")
+                  for name in z.namelist():
+                      low=name.lower()
+                      if low.endswith((".scm",".amx",".pwn",".lua")) or ("script" in low and low.endswith((".dat",".bin",".txt"))):
+                          print(name, "bytes=",z.getinfo(name).file_size)
+          PY
+
       - name: Upload source diagnostics before compile
         uses: actions/upload-artifact@v4
         with:
@@ -321,6 +356,7 @@ jobs:
           path: |
             source-inspect.txt
             native-inspect.txt
+            native-script-scan.txt
           if-no-files-found: error
           retention-days: 7
 
