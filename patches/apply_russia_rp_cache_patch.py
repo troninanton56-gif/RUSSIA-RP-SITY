@@ -125,6 +125,43 @@ if text.count(old_server_info) != 1:
 text = text.replace(old_server_info, new_server_info, 1)
 main_file.write_text(text, encoding="utf-8", newline="\n")
 
+# The Android project has CMake sources, but the original Gradle configuration only
+# packaged prebuilt jniLibs. Build configuration is handled by the workflow; make the
+# CMake project portable when the bundled GlossHook archive is supplied as a shared lib.
+cmake_file = source_root / "app/src/main/cpp/multirium/CMakeLists.txt"
+if cmake_file.is_file():
+    cmake_text = cmake_file.read_text(encoding="utf-8")
+    old_glosshook = """set(glosshook-path "${CMAKE_CURRENT_SOURCE_DIR}/vendor/GlossHook/lib/${ANDROID_ABI}/libGlossHook.a")
+add_library(glosshook STATIC IMPORTED)
+set_target_properties(glosshook PROPERTIES IMPORTED_LOCATION ${glosshook-path})"""
+    new_glosshook = """set(glosshook-static-path "${CMAKE_CURRENT_SOURCE_DIR}/vendor/GlossHook/lib/${ANDROID_ABI}/libGlossHook.a")
+set(glosshook-shared-path "${CMAKE_CURRENT_SOURCE_DIR}/vendor/GlossHook/lib/${ANDROID_ABI}/libGlossHook.so")
+if(EXISTS ${glosshook-static-path})
+    add_library(glosshook STATIC IMPORTED)
+    set_target_properties(glosshook PROPERTIES IMPORTED_LOCATION ${glosshook-static-path})
+elseif(EXISTS ${glosshook-shared-path})
+    add_library(glosshook SHARED IMPORTED)
+    set_target_properties(glosshook PROPERTIES IMPORTED_LOCATION ${glosshook-shared-path})
+else()
+    message(FATAL_ERROR "GlossHook library is missing for ${ANDROID_ABI}")
+endif()"""
+    if old_glosshook in cmake_text:
+        cmake_text = cmake_text.replace(old_glosshook, new_glosshook, 1)
+    elif "set(glosshook-static-path" not in cmake_text:
+        raise SystemExit("Could not locate GlossHook CMake import block")
+    cmake_file.write_text(cmake_text, encoding="utf-8", newline="\\n")
+
+    for abi in ("arm64-v8a", "armeabi-v7a"):
+        vendor_dir = source_root / "app/src/main/cpp/multirium/vendor/GlossHook/lib" / abi
+        static_lib = vendor_dir / "libGlossHook.a"
+        shared_lib = vendor_dir / "libGlossHook.so"
+        if not static_lib.is_file():
+            if not shared_lib.is_file():
+                raise SystemExit("GlossHook library is missing for " + abi)
+            jni_dir = source_root / "app/src/main/jniLibs" / abi
+            jni_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(shared_lib, jni_dir / "libGlossHook.so")
+
 # The native cache root is getExternalFilesDir(null). The cache ZIP wraps every asset
 # in one top-level "files/" directory; DownloadFilesFragment strips that wrapper and
 # installs models/, Textures/, audio/, etc. directly under this storage root.
