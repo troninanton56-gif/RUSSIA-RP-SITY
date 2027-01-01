@@ -28,109 +28,104 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           test -d "$SDK_ROOT"
-          find "$SDK_ROOT/platforms" -maxdepth 1 -mindepth 1 -type d -printf '%f\\n' | sort || true
-          find "$SDK_ROOT/build-tools" -maxdepth 1 -mindepth 1 -type d -printf '%f\\n' | sort || true
 
-      - name: Download launcher sources
+      - name: Download launcher and game-cache archives
         run: |
           set -euo pipefail
           curl -L --fail --retry 3 -o default.zip "https://github.com/troninanton56-gif/RUSSIA-RP-SITY/releases/download/v1.0.0/default.zip"
+          curl -L --fail --retry 3 -o files.zip "https://github.com/troninanton56-gif/RUSSIA-RP-SITY/releases/download/v1.0.0/files.zip"
           echo "4959813469acb8049b3f06f614df432d79e4df37ffa9fedb1c2d85615910a5f2  default.zip" | sha256sum -c -
+          echo "e4c479afb78f664c53c8d17f0e782f8c3f5733dbc97a710ecea24c1a8e6e1ccd  files.zip" | sha256sum -c -
           mkdir -p work/source
           python3 - <<'PY'
           import zipfile
           with zipfile.ZipFile("default.zip") as z:
               for item in z.infolist():
                   if item.filename.startswith("/") or ".." in item.filename.split("/"):
-                      raise SystemExit("Unsafe ZIP path: " + item.filename)
+                      raise SystemExit("Unsafe source ZIP path: " + item.filename)
               z.extractall("work/source")
+          with zipfile.ZipFile("files.zip") as z:
+              names = set(z.namelist())
+              required = ["files/models/imglist.dat", "files/Textures/archives.dat"]
+              for path in required:
+                  matches = [p for p in names if p.lower() == path.lower()]
+                  print(path, "FOUND" if matches else "MISSING", matches[:2])
+              print("cache_file_count", len(names))
+              print("cache_top", sorted({p.split("/", 2)[1] for p in names if p.count("/") >= 1})[:80])
+              print("cache_sample_models", [p for p in names if "/models/" in p.lower()][:20])
           PY
           test -f "work/source/сурсы/gradlew"
           test -f "work/source/сурсы/app/build.gradle"
 
-      - name: Normalize source line endings
+      - name: Normalize project line endings
         run: |
           python3 - <<'PY'
           from pathlib import Path
           root = Path("work/source/сурсы")
-          rels = [
-            "gradlew",
-            "app/src/main/java/com/multirium/mobile/core/Samp.java",
-            "app/src/main/java/com/multirium/mobile/gui/LoadingScreen.kt",
-            "app/src/main/java/com/multirium/mobile/gui/hud/HudManager.java",
-            "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt",
-            "app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
-            "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java",
-            "app/src/main/res/layout/game_load_screen.xml",
-            "app/src/main/res/layout/launcher_container.xml",
-            "app/src/main/res/layout/launcher_main.xml",
-            "app/src/main/res/layout/lr40_launcher_main.xml",
-            "app/src/main/res/values/strings.xml",
-          ]
-          for rel in rels:
-              p = root / rel
-              if not p.exists():
-                  raise SystemExit("Expected project file missing: " + rel)
-              p.write_bytes(p.read_bytes().replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n"))
+          for p in [root / "gradlew", *root.glob("**/*.java"), *root.glob("**/*.kt"), *root.glob("**/*.xml"), *root.glob("**/*.gradle"), *root.glob("**/*.properties"), *root.glob("**/*.cpp"), *root.glob("**/*.h")]:
+              if p.is_file():
+                  raw = p.read_bytes()
+                  if b"\\r" in raw:
+                      p.write_bytes(raw.replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n"))
+          (root / "gradlew").chmod(0o755)
           PY
-          chmod +x "work/source/сурсы/gradlew"
 
-      - name: Inspect exact launcher and game-cache paths
+      - name: Inspect existing downloader and native cache root
         run: |
           python3 - <<'PY' | tee source-inspect.txt
           from pathlib import Path
           import re
           root = Path("work/source/сурсы")
-          selected = [
-            "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt",
-            "app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
-            "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java",
-            "app/src/main/java/com/multirium/mobile/core/Samp.java",
-            "app/src/main/cpp/multirium/game/core/CachePaths.cpp",
-          ]
-          rx = re.compile(r'onPlayPressed|startActivity|GTASA|GameActivity|filesDir|getExternalFilesDir|getExternalStorageDirectory|CachePaths::|NewCache|imglist.dat|FileDownloader|DownloadManager|ZipInputStream|download', re.I)
-          for rel in selected:
+          java = root / "app/src/main/java"
+          # Print full current downloader implementation.
+          for p in java.rglob("DownloadFilesFragment.java"):
+              print("\\n===== FULL", p.relative_to(root), "=====")
+              print(p.read_text(errors="replace")[:40000])
+          # Print Utils class and its cache helpers.
+          for p in java.rglob("Utils.java"):
+              text = p.read_text(errors="replace")
+              if "hasNewCache" in text or "class Utils" in text:
+                  print("\\n===== UTILS", p.relative_to(root), "=====")
+                  lines = text.splitlines()
+                  for i, line in enumerate(lines):
+                      if re.search(r'hasNewCache|cache|filesDir|external', line, re.I):
+                          lo, hi = max(0, i-8), min(len(lines), i+16)
+                          print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
+          # Inspect Play handler and cache-install invocation.
+          for rel in ("app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
+                      "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java"):
               p = root / rel
-              print("\\n===== " + rel + " =====")
-              if not p.exists():
-                  print("MISSING")
-                  continue
+              if not p.exists(): continue
               lines = p.read_text(errors="replace").splitlines()
-              hits = [i for i, line in enumerate(lines) if rx.search(line)]
-              if not hits:
-                  print("NO MATCHES")
-              emitted = set()
-              for i in hits:
-                  for j in range(max(0, i-6), min(len(lines), i+10)):
-                      if j not in emitted:
-                          print(f"{j+1}: {lines[j]}")
-                          emitted.add(j)
-          print("\\n===== JAVA/KOTLIN FILES WITH DOWNLOAD/CACHE NAMES =====")
-          for p in sorted((root / "app/src/main/java").rglob("*")):
-              if p.is_file() and re.search(r'down|cache|update|install|file', p.name, re.I):
-                  print(p.relative_to(root))
-          print("\\n===== NATIVE CACHE PATH CALL SITES =====")
-          for p in (root / "app/src/main/cpp").rglob("*"):
-              if not p.is_file() or p.suffix not in (".cpp", ".h"): continue
-              try: lines = p.read_text(errors="replace").splitlines()
-              except Exception: continue
+              print("\\n===== PLAY / DOWNLOAD FLOW", rel, "=====")
+              ranges = []
               for i, line in enumerate(lines):
-                  if "CachePaths::" in line or "NewCache(" in line:
-                      print(f"{p.relative_to(root)}:{i+1}: {line.strip()}")
+                  if re.search(r'onPlayPressed|startLoadGameFiles|startGame\(|ProcessConnecting|new DownloadFilesFragment|hasNewCache', line):
+                      ranges.append((max(0,i-18), min(len(lines),i+65)))
+              merged = []
+              for lo,hi in ranges:
+                  if merged and lo <= merged[-1][1]: merged[-1]=(merged[-1][0],max(hi,merged[-1][1]))
+                  else: merged.append((lo,hi))
+              for lo,hi in merged:
+                  print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
+          # Print where native storage root is initialized/assigned.
+          for p in (root / "app/src/main/cpp").rglob("*"):
+              if not p.is_file() or p.suffix not in (".cpp",".h"): continue
+              try: lines=p.read_text(errors="replace").splitlines()
+              except Exception: continue
+              hits=[i for i,line in enumerate(lines) if re.search(r'g_pszStorage\\s*=|g_pszStorage\\)|g_pszStorage,', line)]
+              if hits:
+                  print("\\n===== NATIVE ROOT", p.relative_to(root), "=====")
+                  for i in hits:
+                      print("\\n".join(f"{n+1}: {lines[n]}" for n in range(max(0,i-5),min(len(lines),i+8))))
           PY
-
-      - name: Apply saved RUSSIA RP branding patch
-        run: |
-          set -e
-          cd "work/source/сурсы"
-          patch -p1 --dry-run -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"
-          patch -p1 -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"
 
       - name: Build debug APK
         working-directory: work/source/сурсы
         run: ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Upload APK and source inspection
+      - name: Upload APK and integration report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: russia-rp-android-build
