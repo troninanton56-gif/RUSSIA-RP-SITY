@@ -229,7 +229,7 @@ text = replace_once(text,
     '    public final void startGame() {\n        com.multirium.mobile.core.BootDiagnostics.install(requireContext().getApplicationContext());\n        com.multirium.mobile.core.BootDiagnostics.mark("Play pressed; launching Samp");',
     "Install diagnostics before game start")
 
-// Expose report export directly on the launcher home screen.
+# Expose report export directly on the launcher home screen.
 play_listener = '''        getBinding().launcherMainPlayBtn.setOnClickListener(v -> {
             getBinding().loader.setVisibility(View.VISIBLE);
             getBinding().loader.startAnimation(fadeIn);
@@ -255,7 +255,7 @@ report_listener = play_listener + '''
         int reportMargin = (int) (14 * getResources().getDisplayMetrics().density);
         reportParams.setMargins(reportMargin, reportMargin, reportMargin, reportMargin);
         getBinding().getRoot().addView(crashReportButton, reportParams);'''
-text = replace_once(text, play_listener, report_listener, "Launcher crash-report button");
+text = replace_once(text, play_listener, report_listener, "Launcher crash-report button")
 
 play_check = "            if (Utils.isGameInstalled()) {"
 if text.count(play_check) != 1:
