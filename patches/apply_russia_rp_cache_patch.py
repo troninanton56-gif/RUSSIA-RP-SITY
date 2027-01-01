@@ -149,7 +149,7 @@ endif()"""
         cmake_text = cmake_text.replace(old_glosshook, new_glosshook, 1)
     elif "set(glosshook-static-path" not in cmake_text:
         raise SystemExit("Could not locate GlossHook CMake import block")
-    cmake_file.write_text(cmake_text, encoding="utf-8", newline="\\n")
+    cmake_file.write_text(cmake_text, encoding="utf-8", newline="\n")
 
     for abi in ("arm64-v8a", "armeabi-v7a"):
         vendor_dir = source_root / "app/src/main/cpp/multirium/vendor/GlossHook/lib" / abi
