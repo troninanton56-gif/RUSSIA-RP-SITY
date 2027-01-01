@@ -43,7 +43,8 @@ public class DownloadFilesFragment extends Fragment {
     private static final long EXPECTED_ZIP_BYTES = 932534325L;
     private static final long EXPECTED_UNPACKED_BYTES = 1909102212L;
     private static final long FREE_SPACE_MARGIN = 128L * 1024L * 1024L;
-    private static final int BUFFER_SIZE = 64 * 1024;
+    private static final int BUFFER_SIZE = 256 * 1024;
+    private static final int MAX_DOWNLOAD_ATTEMPTS = 6;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private LauncherDownloadBinding binding;
@@ -81,18 +82,25 @@ public class DownloadFilesFragment extends Fragment {
         }
 
         final File zipFile = new File(base, ".russia-rp-cache.zip");
+        final File partialFile = new File(base, ".russia-rp-cache.zip.part");
         final File stageDir = new File(base, ".russia-rp-cache-staging");
         final File backupDir = new File(base, ".russia-rp-cache-backup");
 
         Thread worker = new Thread(() -> {
             try {
+                // Recover a previous interrupted installation before starting a new one.
+                rollbackInstall(base, backupDir);
                 deleteRecursively(stageDir);
-                deleteRecursively(backupDir);
-                if (zipFile.exists() && !zipFile.delete()) {
-                    throw new IOException("Не удалось очистить предыдущую загрузку");
+                if (zipFile.exists() && !isValidArchive(zipFile) && !zipFile.delete()) {
+                    throw new IOException("Не удалось удалить повреждённый архив");
                 }
 
-                downloadArchive(zipFile);
+                if (!zipFile.isFile()) {
+                    downloadArchive(partialFile);
+                    if (!partialFile.renameTo(zipFile)) {
+                        throw new IOException("Архив скачан, но не удалось завершить сохранение файла");
+                    }
+                }
                 verifyArchive(zipFile);
                 extractToStage(zipFile, stageDir);
                 installStage(context, base, stageDir, backupDir);
@@ -108,81 +116,163 @@ public class DownloadFilesFragment extends Fragment {
 
                 deleteRecursively(backupDir);
                 deleteRecursively(stageDir);
-                if (zipFile.exists() && !zipFile.delete()) {
-                    // Keeping a verified archive is harmless; it is removed on the next install.
-                }
+                if (zipFile.exists()) zipFile.delete();
+                if (partialFile.exists()) partialFile.delete();
                 postUi(this::showInstalled);
             } catch (Exception error) {
                 deleteRecursively(stageDir);
                 rollbackInstall(base, backupDir);
-                if (zipFile.exists()) zipFile.delete();
-                final String message = safeMessage(error);
+                // Keep the partial ZIP so the next attempt can resume with an HTTP Range request.
+                final String message = safeMessage(error)
+                        + (partialFile.isFile() && partialFile.length() > 0
+                        ? "\nЧасть архива сохранена — следующая попытка продолжит загрузку." : "");
                 postUi(() -> showError(message));
             }
         }, "RUSSIA-RP-cache-installer");
         worker.start();
     }
 
-    private void downloadArchive(File zipFile) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        HttpURLConnection connection = null;
-        long downloaded = 0L;
+    private void downloadArchive(File partFile) throws Exception {
         final long phaseStartedAt = android.os.SystemClock.elapsedRealtime();
-        try {
-            connection = (HttpURLConnection) new URL(DOWNLOAD_URL).openConnection();
-            connection.setInstanceFollowRedirects(true);
-            connection.setConnectTimeout(30000);
-            connection.setReadTimeout(120000);
-            connection.setRequestProperty("User-Agent", "RUSSIA-RP-Android-Launcher/1.0");
-            connection.setRequestProperty("Accept-Encoding", "identity");
+        IOException lastFailure = null;
 
-            int responseCode = connection.getResponseCode();
-            if (responseCode < 200 || responseCode >= 300) {
-                throw new IOException("Сервер загрузки ответил кодом " + responseCode);
-            }
-            long contentLength = connection.getContentLengthLong();
-            if (contentLength > 0 && contentLength != EXPECTED_ZIP_BYTES) {
-                throw new IOException("Размер архива не совпадает с опубликованным релизом");
-            }
-
-            try (InputStream input = new BufferedInputStream(connection.getInputStream());
-                 OutputStream output = new BufferedOutputStream(new FileOutputStream(zipFile))) {
-                byte[] buffer = new byte[BUFFER_SIZE];
-                int read;
-                long lastUiUpdate = 0L;
-                while ((read = input.read(buffer)) != -1) {
-                    output.write(buffer, 0, read);
-                    digest.update(buffer, 0, read);
-                    downloaded += read;
-                    if (downloaded > EXPECTED_ZIP_BYTES) {
-                        throw new IOException("Сервер передал слишком много данных");
-                    }
-                    long now = System.currentTimeMillis();
-                    if (now - lastUiUpdate >= 250L) {
-                        lastUiUpdate = now;
-                        int percent = (int) Math.min(49L, downloaded * 50L / EXPECTED_ZIP_BYTES);
-                        postDetailedProgress("Скачивание игрового кэша", percent,
-                                downloaded, EXPECTED_ZIP_BYTES, -1, 217, phaseStartedAt);
-                    }
+        for (int attempt = 1; attempt <= MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+            HttpURLConnection connection = null;
+            try {
+                long offset = partFile.isFile() ? partFile.length() : 0L;
+                if (offset > EXPECTED_ZIP_BYTES) {
+                    if (!partFile.delete()) throw new IOException("Не удалось удалить повреждённую загрузку");
+                    offset = 0L;
                 }
+                if (offset == EXPECTED_ZIP_BYTES) {
+                    if (EXPECTED_SHA256.equals(sha256(partFile))) return;
+                    if (!partFile.delete()) throw new IOException("Контрольная сумма не совпала, файл не удалось очистить");
+                    offset = 0L;
+                }
+
+                connection = (HttpURLConnection) new URL(DOWNLOAD_URL).openConnection();
+                connection.setInstanceFollowRedirects(true);
+                connection.setConnectTimeout(45000);
+                connection.setReadTimeout(180000);
+                connection.setRequestProperty("User-Agent", "RUSSIA-RP-Android-Launcher/2.0");
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                if (offset > 0L) {
+                    connection.setRequestProperty("Range", "bytes=" + offset + "-");
+                }
+
+                int responseCode = connection.getResponseCode();
+                if (offset > 0L && responseCode == HttpURLConnection.HTTP_OK) {
+                    // The host ignored Range. Restart cleanly instead of appending a second copy.
+                    try (FileOutputStream ignored = new FileOutputStream(partFile, false)) { }
+                    offset = 0L;
+                } else if (offset > 0L && responseCode == HttpURLConnection.HTTP_PARTIAL) {
+                    String contentRange = connection.getHeaderField("Content-Range");
+                    String prefix = "bytes " + offset + "-";
+                    if (contentRange == null || !contentRange.startsWith(prefix)
+                            || !contentRange.endsWith("/" + EXPECTED_ZIP_BYTES)) {
+                        throw new IOException("Сервер вернул неверный диапазон для продолжения загрузки");
+                    }
+                } else if (responseCode != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("Сервер загрузки ответил кодом " + responseCode);
+                }
+
+                long contentLength = connection.getContentLengthLong();
+                long expectedResponseBytes = EXPECTED_ZIP_BYTES - offset;
+                if (contentLength >= 0L && contentLength != expectedResponseBytes) {
+                    throw new IOException("Сервер передал неожиданный размер части архива");
+                }
+
+                long downloaded = offset;
+                try (InputStream input = new BufferedInputStream(connection.getInputStream(), BUFFER_SIZE);
+                     OutputStream output = new BufferedOutputStream(
+                             new FileOutputStream(partFile, offset > 0L), BUFFER_SIZE)) {
+                    byte[] buffer = new byte[BUFFER_SIZE];
+                    int read;
+                    long lastUiUpdate = 0L;
+                    while ((read = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, read);
+                        downloaded += read;
+                        if (downloaded > EXPECTED_ZIP_BYTES) {
+                            throw new IOException("Сервер передал слишком много данных");
+                        }
+                        long now = System.currentTimeMillis();
+                        if (now - lastUiUpdate >= 300L) {
+                            lastUiUpdate = now;
+                            int percent = (int) Math.min(49L,
+                                    downloaded * 50L / EXPECTED_ZIP_BYTES);
+                            postDetailedProgress(
+                                    attempt == 1 ? "Скачивание игрового кэша"
+                                            : "Продолжение загрузки · попытка " + attempt + "/" + MAX_DOWNLOAD_ATTEMPTS,
+                                    percent, downloaded, EXPECTED_ZIP_BYTES, -1, 217, phaseStartedAt);
+                        }
+                    }
+                    output.flush();
+                }
+
+                long actualSize = partFile.isFile() ? partFile.length() : 0L;
+                if (actualSize != EXPECTED_ZIP_BYTES) {
+                    throw new IOException("Связь прервалась: получено "
+                            + formatBytes(actualSize) + " из " + formatBytes(EXPECTED_ZIP_BYTES));
+                }
+
+                String actualHash = sha256(partFile);
+                if (EXPECTED_SHA256.equals(actualHash)) {
+                    postProgress("Архив скачан и проверен. Начинаем распаковку...", 50);
+                    return;
+                }
+
+                if (!partFile.delete()) {
+                    throw new IOException("Контрольная сумма не совпала, не удалось перезапустить загрузку");
+                }
+                throw new IOException("Контрольная сумма не совпала. Архив будет скачан заново.");
+            } catch (IOException error) {
+                lastFailure = error;
+                if (attempt >= MAX_DOWNLOAD_ATTEMPTS) break;
+                long currentBytes = partFile.isFile() ? partFile.length() : 0L;
+                postDetailedProgress("Соединение прервалось. Повторяем загрузку "
+                                + attempt + "/" + MAX_DOWNLOAD_ATTEMPTS,
+                        (int) Math.min(49L, currentBytes * 50L / EXPECTED_ZIP_BYTES),
+                        currentBytes, EXPECTED_ZIP_BYTES, -1, 217, phaseStartedAt);
+                try {
+                    Thread.sleep(Math.min(12000L, 1500L << Math.min(attempt - 1, 3)));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Загрузка прервана", interrupted);
+                }
+            } finally {
+                if (connection != null) connection.disconnect();
             }
-        } finally {
-            if (connection != null) connection.disconnect();
         }
 
-        if (downloaded != EXPECTED_ZIP_BYTES) {
-            throw new IOException("Загрузка прервалась: получено " + downloaded + " из " + EXPECTED_ZIP_BYTES + " байт");
+        throw new IOException("Не удалось скачать кэш после " + MAX_DOWNLOAD_ATTEMPTS
+                + " попыток. " + (lastFailure == null ? "" : safeMessage(lastFailure)), lastFailure);
+    }
+
+    private boolean isValidArchive(File file) {
+        try {
+            return file.isFile() && file.length() == EXPECTED_ZIP_BYTES
+                    && EXPECTED_SHA256.equals(sha256(file));
+        } catch (Exception ignored) {
+            return false;
         }
-        String actualHash = toHex(digest.digest());
-        if (!EXPECTED_SHA256.equals(actualHash)) {
-            throw new IOException("Контрольная сумма кэша не совпала. Повторите загрузку.");
+    }
+
+    private String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new BufferedInputStream(new FileInputStream(file), BUFFER_SIZE)) {
+            byte[] buffer = new byte[BUFFER_SIZE];
+            int read;
+            while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
         }
-        postProgress("Архив проверен. Распаковка...", 50);
+        return toHex(digest.digest());
     }
 
     private void verifyArchive(File zipFile) throws Exception {
         if (!zipFile.isFile() || zipFile.length() != EXPECTED_ZIP_BYTES) {
             throw new IOException("Файл кэша неполный");
+        }
+        if (!EXPECTED_SHA256.equals(sha256(zipFile))) {
+            throw new IOException("Контрольная сумма архива не совпадает");
         }
     }
 
