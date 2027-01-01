@@ -6,6 +6,12 @@ import sys
 repo = Path(__file__).resolve().parents[1]
 source_root = Path(sys.argv[1]).resolve()
 
+def replace_once(source, old, new, label):
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"{label}: expected one match, found {count}")
+    return source.replace(old, new, 1)
+
 downloader_source = repo / "patches" / "DownloadFilesFragment.java"
 downloader_target = source_root / "app/src/main/java/com/multirium/mobile/launcher/fragments/DownloadFilesFragment.java"
 if not downloader_source.is_file() or not downloader_target.is_file():
@@ -17,6 +23,95 @@ layout_target = source_root / "app/src/main/res/layout/launcher_download.xml"
 if not layout_source.is_file() or not layout_target.is_file():
     raise SystemExit("Launcher download layout source or target is missing")
 shutil.copyfile(layout_source, layout_target)
+
+boot_target = source_root / "app/src/main/java/com/multirium/mobile/core/BootDiagnostics.java"
+boot_target.parent.mkdir(parents=True, exist_ok=True)
+boot_diagnostics_source = r'''package com.multirium.mobile.core;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Process;
+import android.system.Os;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/** Captures launcher/game startup milestones before a native client crash. */
+public final class BootDiagnostics {
+    private static File log;
+    private static boolean installed;
+
+    private BootDiagnostics() {}
+
+    public static synchronized void install(Context context) {
+        if (installed) return;
+        try {
+            Context app = context.getApplicationContext();
+            File dir = app.getExternalFilesDir(null);
+            if (dir == null) dir = app.getFilesDir();
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IllegalStateException("Cannot create diagnostics directory");
+            }
+
+            log = new File(dir, "boot_log.txt");
+            try (FileOutputStream stream = new FileOutputStream(log, false)) {
+                String arch = Process.is64Bit() ? "64-bit" : "32-bit";
+                String header = "=== RUSSIA RP startup diagnostics ===\n"
+                        + "time=" + System.currentTimeMillis() + "\n"
+                        + "pid=" + Process.myPid() + "\n"
+                        + "arch=" + arch + "\n"
+                        + "device=" + Build.MANUFACTURER + " " + Build.MODEL + "\n"
+                        + "android=" + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")\n"
+                        + "abis=" + Arrays.toString(Build.SUPPORTED_ABIS) + "\n";
+                stream.write(header.getBytes(StandardCharsets.UTF_8));
+            }
+
+            try {
+                Os.setenv("AXIOM_BOOT_LOG", log.getAbsolutePath(), true);
+            } catch (Exception e) {
+                Log.w("AXIOM_BOOT", "Could not publish native log path", e);
+            }
+
+            final Thread.UncaughtExceptionHandler previous =
+                    Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+                mark("Java fatal on " + thread.getName() + ": " + Log.getStackTraceString(error));
+                if (previous != null) {
+                    previous.uncaughtException(thread, error);
+                } else {
+                    Process.killProcess(Process.myPid());
+                    System.exit(10);
+                }
+            });
+
+            installed = true;
+            mark("Diagnostics installed");
+        } catch (Exception e) {
+            Log.e("AXIOM_BOOT", "Cannot initialize startup diagnostics", e);
+        }
+    }
+
+    public static synchronized void mark(String message) {
+        if (log == null) return;
+        try {
+            if (log.length() > 524288) {
+                try (FileOutputStream truncate = new FileOutputStream(log, false)) {
+                    truncate.write("=== diagnostics log rotated ===\n".getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            Log.i("AXIOM_BOOT", message);
+            try (FileOutputStream stream = new FileOutputStream(log, true)) {
+                stream.write(("[boot] " + message + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception e) {
+            Log.e("AXIOM_BOOT", "Cannot write startup diagnostics", e);
+        }
+    }
+}'''
+boot_target.write_text(boot_diagnostics_source, encoding="utf-8", newline="\n")
 
 # Pin the launcher server list to the requested Piter endpoint.
 activity_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt"
@@ -75,6 +170,65 @@ selected_file.write_text(selected_text, encoding="utf-8", newline="\n")
 main_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java"
 text = main_file.read_text(encoding="utf-8")
 
+# Make the crash-report button export both startup and native client logs.
+send_log_start = text.index("    public final void sendLogFile() {")
+send_log_end = text.index("\n    private void toast(", send_log_start)
+new_send_log = r'''    public final void sendLogFile() {
+        Context context = requireContext().getApplicationContext();
+        File root = context.getExternalFilesDir(null);
+        if (root == null) root = context.getFilesDir();
+        File report = new File(root, "russia-rp-crash-report.txt");
+
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(report, false)) {
+            String header = "RUSSIA RP crash report\n"
+                    + "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + "\n"
+                    + "Android: " + android.os.Build.VERSION.RELEASE + " (SDK " + android.os.Build.VERSION.SDK_INT + ")\n"
+                    + "ABIs: " + java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS) + "\n"
+                    + "Report time: " + System.currentTimeMillis() + "\n";
+            output.write(header.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+            String[] names = {"boot_log.txt", "samp_log.txt"};
+            for (String name : names) {
+                output.write(("\n===== " + name + " =====\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                File source = new File(root, name);
+                if (!source.isFile() || source.length() == 0) {
+                    output.write("File not found or empty\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    continue;
+                }
+                try (java.io.FileInputStream input = new java.io.FileInputStream(source)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    long copied = 0;
+                    while ((count = input.read(buffer)) != -1 && copied < 4194304L) {
+                        int allowed = (int) Math.min((long) count, 4194304L - copied);
+                        output.write(buffer, 0, allowed);
+                        copied += allowed;
+                        if (allowed < count) break;
+                    }
+                    if (source.length() > copied) {
+                        output.write("\n[log truncated at 4 MiB]\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Toast.makeText(requireContext(), "Не удалось создать отчёт: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Uri uriForFile = FileProvider.getUriForFile(
+                context, context.getPackageName() + ".provider", report);
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_STREAM, uriForFile);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(intent, "Отправить отчёт о вылете"));
+    }'''
+text = text[:send_log_start] + new_send_log + text[send_log_end:]
+text = replace_once(text,
+    '    public final void startGame() {\n        com.multirium.mobile.core.BootDiagnostics.mark("Play pressed; launching Samp");',
+    '    public final void startGame() {\n        com.multirium.mobile.core.BootDiagnostics.install(requireContext().getApplicationContext());\n        com.multirium.mobile.core.BootDiagnostics.mark("Play pressed; launching Samp");',
+    "Install diagnostics before game start")
+
 play_check = "            if (Utils.isGameInstalled()) {"
 if text.count(play_check) != 1:
     raise SystemExit("Could not uniquely locate MainFragment game-install check")
@@ -124,6 +278,31 @@ if text.count(old_server_info) != 1:
     raise SystemExit("MainFragment server address display block was not found exactly once")
 text = text.replace(old_server_info, new_server_info, 1)
 main_file.write_text(text, encoding="utf-8", newline="\n")
+
+# Add lifecycle milestones to the native game Activity.
+samp_file = source_root / "app/src/main/java/com/multirium/mobile/core/Samp.java"
+samp_text = samp_file.read_text(encoding="utf-8")
+samp_text = replace_once(samp_text,
+    '    public void onCreate(Bundle savedInstanceState) {\n        Log.i(TAG, "**** onCreate");',
+    '    public void onCreate(Bundle savedInstanceState) {\n        BootDiagnostics.install(getApplicationContext());\n        BootDiagnostics.mark("Samp.onCreate begin");\n        Log.i(TAG, "**** onCreate");',
+    "Samp onCreate marker")
+samp_text = replace_once(samp_text,
+    '        super.onCreate(savedInstanceState);\n        instance = this;',
+    '        super.onCreate(savedInstanceState);\n        BootDiagnostics.mark("Samp super.onCreate complete");\n        instance = this;',
+    "Samp super marker")
+samp_text = replace_once(samp_text,
+    '        try {\n            initializeSAMP();\n        } catch (UnsatisfiedLinkError e5) {\n            Log.e(TAG, e5.getMessage());\n        }',
+    '        BootDiagnostics.mark("initializeSAMP begin");\n        try {\n            initializeSAMP();\n            BootDiagnostics.mark("initializeSAMP returned");\n        } catch (UnsatisfiedLinkError e5) {\n            BootDiagnostics.mark("initializeSAMP UnsatisfiedLinkError: " + Log.getStackTraceString(e5));\n            Log.e(TAG, e5.getMessage());\n        }',
+    "Samp native init markers")
+samp_text = replace_once(samp_text,
+    '    public void exitGame() {\n        // JNI calls this from the engine thread.',
+    '    public void exitGame() {\n        BootDiagnostics.mark("exitGame requested by native client");\n        // JNI calls this from the engine thread.',
+    "Samp exit marker")
+samp_text = replace_once(samp_text,
+    '    public void onDestroy() {\n        // Also handle a task removed from Recents',
+    '    public void onDestroy() {\n        BootDiagnostics.mark("Samp.onDestroy invoked");\n        // Also handle a task removed from Recents',
+    "Samp destroy marker")
+samp_file.write_text(samp_text, encoding="utf-8", newline="\n")
 
 # The Android project has CMake sources, but the original Gradle configuration only
 # packaged prebuilt jniLibs. Build configuration is handled by the workflow; make the
