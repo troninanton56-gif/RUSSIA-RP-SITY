@@ -229,6 +229,34 @@ text = replace_once(text,
     '    public final void startGame() {\n        com.multirium.mobile.core.BootDiagnostics.install(requireContext().getApplicationContext());\n        com.multirium.mobile.core.BootDiagnostics.mark("Play pressed; launching Samp");',
     "Install diagnostics before game start")
 
+// Expose report export directly on the launcher home screen.
+play_listener = '''        getBinding().launcherMainPlayBtn.setOnClickListener(v -> {
+            getBinding().loader.setVisibility(View.VISIBLE);
+            getBinding().loader.startAnimation(fadeIn);
+            startGameTimer();
+        });'''
+report_listener = play_listener + '''
+
+        android.widget.Button crashReportButton = new android.widget.Button(requireContext());
+        crashReportButton.setText("Отчёт о вылете");
+        crashReportButton.setTextSize(13);
+        crashReportButton.setAllCaps(false);
+        crashReportButton.setTextColor(android.graphics.Color.WHITE);
+        android.graphics.drawable.GradientDrawable reportBackground = new android.graphics.drawable.GradientDrawable();
+        reportBackground.setColor(android.graphics.Color.rgb(35, 43, 55));
+        reportBackground.setCornerRadius(18 * getResources().getDisplayMetrics().density);
+        crashReportButton.setBackground(reportBackground);
+        crashReportButton.setOnClickListener(v -> sendLogFile());
+        crashReportButton.setContentDescription("Создать и отправить отчёт о вылете игры");
+        android.widget.FrameLayout.LayoutParams reportParams = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                (int) (48 * getResources().getDisplayMetrics().density),
+                android.view.Gravity.BOTTOM | android.view.Gravity.END);
+        int reportMargin = (int) (14 * getResources().getDisplayMetrics().density);
+        reportParams.setMargins(reportMargin, reportMargin, reportMargin, reportMargin);
+        getBinding().getRoot().addView(crashReportButton, reportParams);'''
+text = replace_once(text, play_listener, report_listener, "Launcher crash-report button");
+
 play_check = "            if (Utils.isGameInstalled()) {"
 if text.count(play_check) != 1:
     raise SystemExit("Could not uniquely locate MainFragment game-install check")
