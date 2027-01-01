@@ -70,13 +70,14 @@ jobs:
           for p in files:
               if p.is_file():
                   raw = p.read_bytes()
-                  if b"\\r" in raw:
-                      p.write_bytes(raw.replace(b"\\r\\n",b"\\n").replace(b"\\r",b"\\n"))
+                  if bytes([13]) in raw:
+                      p.write_bytes(raw.replace(bytes([13,10]),bytes([10])).replace(bytes([13]),bytes([10])))
                       count += 1
           wrapper = root / "gradlew"
+          head = wrapper.read_bytes()[:128]
           print("normalized_files", count)
-          print("gradlew_header", repr(wrapper.read_bytes()[:48]))
-          if b"\\r" in wrapper.read_bytes()[:128]:
+          print("gradlew_header", repr(head))
+          if bytes([13]) in head:
               raise SystemExit("Gradle wrapper still contains CR characters")
           wrapper.chmod(0o755)
           PY
