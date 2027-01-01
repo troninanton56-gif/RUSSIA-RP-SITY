@@ -242,11 +242,54 @@ jobs:
                               emitted.add(j)
           PY
 
+      - name: Inspect native libraries and NDK build configuration
+        run: |
+          python3 - <<'PY' | tee native-inspect.txt
+          from pathlib import Path
+          import hashlib
+          root = Path("work/source/сурсы")
+          app = root / "app"
+          for folder in (app / "src/main/jniLibs", app / "libs", app / "src/main/libs"):
+              print("LIBRARY_DIRECTORY", folder.relative_to(root), "exists=", folder.exists())
+          for p in sorted(app.rglob("*.so")):
+              raw = p.read_bytes()
+              print("NATIVE_LIBRARY", p.relative_to(root), "bytes=", len(raw),
+                    "sha256=", hashlib.sha256(raw).hexdigest(),
+                    "legacy_connect_text=", b"Connect to LIVE RUSSIA" in raw,
+                    "legacy_name=", b"LIVE RUSSIA" in raw)
+          for p in sorted(app.rglob("*")):
+              if p.is_file() and p.name in ("CMakeLists.txt", "Android.mk", "Application.mk"):
+                  print("\\n===== NDK BUILD FILE", p.relative_to(root), "=====")
+                  try: print(p.read_text(errors="replace")[:20000])
+                  except Exception as error: print("READ_ERROR", error)
+          for p in sorted((app / "src/main/cpp").rglob("*")):
+              if not p.is_file() or p.suffix not in (".h", ".hpp", ".cpp", ".cc"): continue
+              try: lines = p.read_text(errors="replace").splitlines()
+              except Exception: continue
+              hits = [i for i,line in enumerate(lines) if "define OBFUSCATE" in line or "OBFUSCATE(" in line]
+              if hits:
+                  print("\\n===== OBFUSCATION", p.relative_to(root), "=====")
+                  emitted = set()
+                  for i in hits[:12]:
+                      for j in range(max(0,i-5), min(len(lines),i+12)):
+                          if j not in emitted:
+                              print(f"{j+1}: {lines[j]}")
+                              emitted.add(j)
+          gradle = app / "build.gradle"
+          if gradle.is_file():
+              print("\\n===== APP GRADLE NATIVE CONFIG =====")
+              for i,line in enumerate(gradle.read_text(errors="replace").splitlines(),1):
+                  if any(token in line.lower() for token in ("externalnativebuild","cmake","ndkbuild","jniLibs".lower())):
+                      print(f"{i}: {line}")
+          PY
+
       - name: Upload source diagnostics before compile
         uses: actions/upload-artifact@v4
         with:
           name: russia-rp-source-diagnostics
-          path: source-inspect.txt
+          path: |
+            source-inspect.txt
+            native-inspect.txt
           if-no-files-found: error
           retention-days: 7
 
