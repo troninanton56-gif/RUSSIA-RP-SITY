@@ -299,8 +299,8 @@ samp_text = replace_once(samp_text,
     '    public void exitGame() {\n        BootDiagnostics.mark("exitGame requested by native client");\n        // JNI can call this from the engine thread. Keep Activity operations on UI.',
     "Samp exit marker")
 samp_text = replace_once(samp_text,
-    '    public void onDestroy() {\n        // Also handle a task removed from Recents',
-    '    public void onDestroy() {\n        BootDiagnostics.mark("Samp.onDestroy invoked");\n        // Also handle a task removed from Recents',
+    '    public void onDestroy() {\n        // Also handle a task removed from Recents or an actual Activity destruction.',
+    '    public void onDestroy() {\n        BootDiagnostics.mark("Samp.onDestroy invoked");\n        // Also handle a task removed from Recents or an actual Activity destruction.',
     "Samp destroy marker")
 samp_file.write_text(samp_text, encoding="utf-8", newline="\n")
 
