@@ -120,6 +120,31 @@ boot_target.write_text(boot_diagnostics_source, encoding="utf-8", newline="\n")
 # put_object_at command is redundant and can dereference an invalid entity.
 object_file = source_root / "app/src/main/cpp/multirium/game/net/ObjectMP.cpp"
 object_text = object_file.read_text(encoding="utf-8")
+old_object_include = '#include "game/modelinfo/ModelInfo.h"'
+new_object_include = old_object_include + '\n#include "game/streaming/Streaming.h"'
+if object_text.count(old_object_include) != 1:
+    raise SystemExit("ObjectMP.cpp model-info include was not found exactly once")
+object_text = object_text.replace(old_object_include, new_object_include, 1)
+old_model_guard = """    if(!CModelInfo::GetModelInfo(iModel))
+        iModel = 18631;
+
+    m_bAttachedType = 0;"""
+new_model_guard = """    if(!CModelInfo::GetModelInfo(iModel))
+        iModel = 18631;
+
+    // create_object queries model bounds/collision data inside the GTA SCM
+    // interpreter. Never execute it while the network object's model is absent.
+    if (iModel <= 0 || iModel >= CModelInfo::NUM_MODEL_INFOS ||
+        !CStreaming::IsModelSafeToLoad(iModel) ||
+        !CStreaming::TryLoadModel(iModel)) {
+        Log("[NETOBJ] model load failed model=%d", iModel);
+        return;
+    }
+
+    m_bAttachedType = 0;"""
+if object_text.count(old_model_guard) != 1:
+    raise SystemExit("ObjectMP.cpp model guard anchor was not found exactly once")
+object_text = object_text.replace(old_model_guard, new_model_guard, 1)
 old_object_init = """    ScriptCommand(&create_object, iModel, vecPos.x, vecPos.y, vecPos.z, &m_dwGTAId);
     if(!m_dwGTAId) return;
 
