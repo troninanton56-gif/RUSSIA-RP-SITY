@@ -108,6 +108,21 @@ if text.count(old_guard) != 1:
     raise SystemExit("Could not uniquely locate MainFragment cache guard")
 text = text.replace(old_guard, new_guard, 1)
 text = text.replace('"RUSSIA RP | #1"', '"Питер"')
+old_server_info = """        } else {
+            getBinding().launcherMainCurrentServerProgress.setVisibility(View.VISIBLE);
+            getBinding().launcherMainCurrentServerOnlineInfo.setText("ОНЛАЙН СЕРВЕРА: " + onlinePlayers + " из " + maxPlayers);
+            getBinding().launcherMainCurrentServerOnlineInfo.setVisibility(View.VISIBLE);
+        }"""
+new_server_info = """        } else {
+            getBinding().launcherMainCurrentServerProgress.setVisibility(View.GONE);
+            String ip = prefs.getString("ip", "178.130.53.117");
+            String port = prefs.getString("port", "1609");
+            getBinding().launcherMainCurrentServerOnlineInfo.setText("АДРЕС: " + ip + ":" + port);
+            getBinding().launcherMainCurrentServerOnlineInfo.setVisibility(View.VISIBLE);
+        }"""
+if text.count(old_server_info) != 1:
+    raise SystemExit("MainFragment server address display block was not found exactly once")
+text = text.replace(old_server_info, new_server_info, 1)
 main_file.write_text(text, encoding="utf-8", newline="\n")
 
 # The native cache root is getExternalFilesDir(null). The cache ZIP wraps every asset
