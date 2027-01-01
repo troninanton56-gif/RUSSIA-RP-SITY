@@ -169,6 +169,40 @@ jobs:
                   print("SERVER FILE:", p.relative_to(root))
           PY
 
+          python3 - <<'PY' | tee -a source-inspect.txt
+          from pathlib import Path
+          root = Path("work/source/сурсы")
+          rels = (
+              "app/src/main/java/com/multirium/mobile/launcher/util/SelectedGameServer.java",
+              "app/src/main/java/com/multirium/mobile/launcher/util/ServerSelectionStore.kt",
+              "app/src/main/java/com/multirium/mobile/launcher/fragments/ServerSelectionFragment.kt",
+              "app/src/main/java/com/multirium/mobile/launcher/fragments/adapter/ServersAdapter.kt",
+              "app/src/main/java/com/multirium/mobile/launcher/web/ServerChecker.kt",
+              "app/src/main/java/com/multirium/mobile/launcher/web/ServerInfoResponse.java",
+              "app/src/main/res/layout/launcher_download.xml",
+          )
+          for rel in rels:
+              p = root / rel
+              if p.is_file():
+                  print("\\n===== FULL FILE", rel, "=====")
+                  for i,line in enumerate(p.read_text(errors="replace").splitlines(),1):
+                      print(f"{i}: {line}")
+          for base in (root / "app/src/main/cpp",):
+              for p in sorted(base.rglob("*")):
+                  if not p.is_file() or p.suffix not in (".cpp",".h"): continue
+                  try: lines=p.read_text(errors="replace").splitlines()
+                  except Exception: continue
+                  hits=[i for i,line in enumerate(lines) if "selectedServer" in line or "GetObjectField" in line and "selected" in line.lower()]
+                  if hits:
+                      print("\\n===== NATIVE SERVER REF",p.relative_to(root),"=====")
+                      emitted=set()
+                      for i in hits:
+                          for j in range(max(0,i-12),min(len(lines),i+24)):
+                              if j not in emitted:
+                                  print(f"{j+1}: {lines[j]}")
+                                  emitted.add(j)
+          PY
+
       - name: Upload source diagnostics before compile
         uses: actions/upload-artifact@v4
         with:
