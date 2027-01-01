@@ -93,6 +93,36 @@ jobs:
           find "work/source/сурсы/app/src/main" -type f -name '*.orig' -delete -o -type f -name '*.rej' -delete
           echo "Brand and cache integration patches applied; patch sidecars removed."
 
+      - name: Build patched native client for ARM devices
+        run: |
+          set -euo pipefail
+          SOURCE_ROOT="$GITHUB_WORKSPACE/work/source/сурсы"
+          CPP_ROOT="$SOURCE_ROOT/app/src/main/cpp"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          NDK_ROOT="${ANDROID_NDK_HOME:-}"
+          if [ -z "$NDK_ROOT" ]; then
+            NDK_ROOT="$(find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          test -f "$NDK_ROOT/build/cmake/android.toolchain.cmake"
+          cmake --version
+          echo "Using Android NDK: $NDK_ROOT"
+          for ABI in arm64-v8a armeabi-v7a; do
+            echo "===== Building $ABI ====="
+            BUILD_DIR="$GITHUB_WORKSPACE/native-build/$ABI"
+            cmake -S "$CPP_ROOT" -B "$BUILD_DIR" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_ROOT/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-23 \
+              -DANDROID_STL=c++_shared \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$BUILD_DIR" --target multirium-client --parallel 2
+            BUILT_LIB="$(find "$BUILD_DIR" -type f -name libmultirium-client.so -print -quit)"
+            test -s "$BUILT_LIB"
+            strings "$BUILT_LIB" | grep -F "Connect to Piter"
+            cp "$BUILT_LIB" "$SOURCE_ROOT/app/src/main/jniLibs/$ABI/libmultirium-client.so"
+            sha256sum "$SOURCE_ROOT/app/src/main/jniLibs/$ABI/libmultirium-client.so"
+          done
+
       - name: Inspect downloader, install check and native storage root
         run: |
           python3 - <<'PY' | tee source-inspect.txt
