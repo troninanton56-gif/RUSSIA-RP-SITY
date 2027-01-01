@@ -144,7 +144,7 @@ new_object_init = """    ScriptCommand(&create_object, iModel, vecPos.x, vecPos.
 """
 object_text = replace_once(object_text, old_object_init, new_object_init,
                            "Guard network object creation against invalid SCM placement")
-object_file.write_text(object_text, encoding="utf-8", newline="\\n")
+object_file.write_text(object_text, encoding="utf-8", newline="\n")
 
 # Pin the launcher server list to the requested Piter endpoint.
 activity_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt"
