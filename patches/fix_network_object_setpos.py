@@ -24,7 +24,8 @@ new = """void CObject::SetPos(float x, float y, float z)
         return;
     }
 
-    m_pEntity = entity;
+    // GTA object-pool entries are CObject instances (CPhysical-derived).
+    m_pEntity = static_cast<CPhysical*>(entity);
     entity->SetPosn(x, y, z);
 }"""
 if text.count(old) != 1:
