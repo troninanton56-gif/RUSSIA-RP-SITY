@@ -39,7 +39,7 @@ server_block = """        // RUSSIA RP primary server: Piter.
 
 """
 activity_text = activity_text[:start] + server_block + activity_text[end:]
-activity_file.write_text(activity_text, encoding="utf-8", newline="\\n")
+activity_file.write_text(activity_text, encoding="utf-8", newline="\n")
 
 # The native engine previously ignored the selected-server preference and connected
 # to a hard-coded legacy endpoint. Point the actual RakNet connection at Piter.
@@ -49,7 +49,7 @@ old_endpoint = 'new CNetGame(OBFUSCATE("5.182.4.101"), 4745,'
 new_endpoint = 'new CNetGame(OBFUSCATE("178.130.53.117"), 1609,'
 if native_text.count(old_endpoint) != 1:
     raise SystemExit("Expected legacy CNetGame endpoint was not found exactly once")
-native_main.write_text(native_text.replace(old_endpoint, new_endpoint, 1), encoding="utf-8", newline="\\n")
+native_main.write_text(native_text.replace(old_endpoint, new_endpoint, 1), encoding="utf-8", newline="\n")
 
 netgame_file = source_root / "app/src/main/cpp/multirium/net/netgame.cpp"
 netgame_text = netgame_file.read_text(encoding="utf-8")
@@ -57,20 +57,20 @@ netgame_text = netgame_text.replace('strcpy(m_szHostName, "LIVE RUSSIA");',
                                     'strcpy(m_szHostName, "Piter");', 1)
 netgame_text = netgame_text.replace('AddDebugMessage("Connect to LIVE RUSSIA");',
                                     'AddDebugMessage("Connect to Piter");', 1)
-netgame_file.write_text(netgame_text, encoding="utf-8", newline="\\n")
+netgame_file.write_text(netgame_text, encoding="utf-8", newline="\n")
 
 settings_file = source_root / "app/src/main/assets/settings.ini"
 if settings_file.is_file():
     settings_text = settings_file.read_text(encoding="utf-8")
     settings_text = settings_text.replace("host = ", "host = 178.130.53.117", 1)
     settings_text = settings_text.replace("port = ", "port = 1609", 1)
-    settings_file.write_text(settings_text, encoding="utf-8", newline="\\n")
+    settings_file.write_text(settings_text, encoding="utf-8", newline="\n")
 
 selected_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/util/SelectedGameServer.java"
 selected_text = selected_file.read_text(encoding="utf-8")
 selected_text = selected_text.replace('name.isEmpty() ? "AXIOM" : name',
                                       'name.isEmpty() ? "Питер" : name', 1)
-selected_file.write_text(selected_text, encoding="utf-8", newline="\\n")
+selected_file.write_text(selected_text, encoding="utf-8", newline="\n")
 
 main_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java"
 text = main_file.read_text(encoding="utf-8")
