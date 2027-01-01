@@ -132,6 +132,14 @@ jobs:
                       print("\\n".join(f"{j+1}: {lines[j]}" for j in range(max(0,i-6),min(len(lines),i+10))))
           PY
 
+      - name: Upload source diagnostics before compile
+        uses: actions/upload-artifact@v4
+        with:
+          name: russia-rp-source-diagnostics
+          path: source-inspect.txt
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Build debug APK
         working-directory: work/source/сурсы
         run: ./gradlew --no-daemon --stacktrace assembleDebug
