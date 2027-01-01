@@ -113,6 +113,39 @@ public final class BootDiagnostics {
 }'''
 boot_target.write_text(boot_diagnostics_source, encoding="utf-8", newline="\n")
 
+# Avoid the GTA SCM put_object_at opcode during network-object creation.
+# The crash report shows CRunningScript::ProcessCommands200To299 followed by
+# CEntity::GetDistanceFromCentreOfMassToBaseOfModel immediately after object
+# creation. create_object already receives the final coordinates, so the extra
+# put_object_at command is redundant and can dereference an invalid entity.
+object_file = source_root / "app/src/main/cpp/multirium/game/net/ObjectMP.cpp"
+object_text = object_file.read_text(encoding="utf-8")
+old_object_init = """    ScriptCommand(&create_object, iModel, vecPos.x, vecPos.y, vecPos.z, &m_dwGTAId);
+    if(!m_dwGTAId) return;
+
+    ScriptCommand(&put_object_at, m_dwGTAId, vecPos.x, vecPos.y, vecPos.z);
+
+    m_pEntity = GamePool_Object_GetAt(m_dwGTAId);
+
+    if(!m_pEntity) return;
+"""
+new_object_init = """    ScriptCommand(&create_object, iModel, vecPos.x, vecPos.y, vecPos.z, &m_dwGTAId);
+    if(!m_dwGTAId) return;
+
+    // create_object already spawns at vecPos; do not call put_object_at.
+    // That SCM opcode crashes in ProcessCommands200To299 on invalid entities.
+    m_pEntity = GamePool_Object_GetAt(m_dwGTAId);
+    if(!m_pEntity) {
+        ScriptCommand(&destroy_object, m_dwGTAId);
+        m_dwGTAId = 0;
+        return;
+    }
+    m_pEntity->SetPosn(vecPos.x, vecPos.y, vecPos.z);
+"""
+object_text = replace_once(object_text, old_object_init, new_object_init,
+                           "Guard network object creation against invalid SCM placement")
+object_file.write_text(object_text, encoding="utf-8", newline="\\n")
+
 # Pin the launcher server list to the requested Piter endpoint.
 activity_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt"
 activity_text = activity_file.read_text(encoding="utf-8")
