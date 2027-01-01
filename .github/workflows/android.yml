@@ -21,8 +21,15 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure preinstalled Android SDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          test -d "$SDK_ROOT"
+          find "$SDK_ROOT/platforms" -maxdepth 1 -mindepth 1 -type d -printf '%f\\n' | sort || true
+          find "$SDK_ROOT/build-tools" -maxdepth 1 -mindepth 1 -type d -printf '%f\\n' | sort || true
 
       - name: Download launcher sources
         run: |
