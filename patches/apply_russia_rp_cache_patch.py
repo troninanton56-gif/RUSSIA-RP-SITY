@@ -18,6 +18,60 @@ if not layout_source.is_file() or not layout_target.is_file():
     raise SystemExit("Launcher download layout source or target is missing")
 shutil.copyfile(layout_source, layout_target)
 
+# Pin the launcher server list to the requested Piter endpoint.
+activity_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt"
+activity_text = activity_file.read_text(encoding="utf-8")
+start = activity_text.index("        val scall = sInterface.servers")
+end = activity_text.index("        val ncall = sInterface.news", start)
+server_block = """        // RUSSIA RP primary server: Piter.
+        val piterServer = ServerInfoResponse(
+            1, "178.130.53.117", "1609", "Питер",
+            0, 0, true, "Основной сервер RUSSIA RP"
+        ).apply {
+            region = "ПИТЕР"
+            serverColor = "#42C7F3"
+        }
+        Lists.slist.clear()
+        Lists.slist.add(piterServer)
+        ServerSelectionStore.save(this, piterServer)
+        serversLoading = false
+        serversLoadFailed = false
+
+"""
+activity_text = activity_text[:start] + server_block + activity_text[end:]
+activity_file.write_text(activity_text, encoding="utf-8", newline="\\n")
+
+# The native engine previously ignored the selected-server preference and connected
+# to a hard-coded legacy endpoint. Point the actual RakNet connection at Piter.
+native_main = source_root / "app/src/main/cpp/multirium/main.cpp"
+native_text = native_main.read_text(encoding="utf-8")
+old_endpoint = 'new CNetGame(OBFUSCATE("5.182.4.101"), 4745,'
+new_endpoint = 'new CNetGame(OBFUSCATE("178.130.53.117"), 1609,'
+if native_text.count(old_endpoint) != 1:
+    raise SystemExit("Expected legacy CNetGame endpoint was not found exactly once")
+native_main.write_text(native_text.replace(old_endpoint, new_endpoint, 1), encoding="utf-8", newline="\\n")
+
+netgame_file = source_root / "app/src/main/cpp/multirium/net/netgame.cpp"
+netgame_text = netgame_file.read_text(encoding="utf-8")
+netgame_text = netgame_text.replace('strcpy(m_szHostName, "LIVE RUSSIA");',
+                                    'strcpy(m_szHostName, "Piter");', 1)
+netgame_text = netgame_text.replace('AddDebugMessage("Connect to LIVE RUSSIA");',
+                                    'AddDebugMessage("Connect to Piter");', 1)
+netgame_file.write_text(netgame_text, encoding="utf-8", newline="\\n")
+
+settings_file = source_root / "app/src/main/assets/settings.ini"
+if settings_file.is_file():
+    settings_text = settings_file.read_text(encoding="utf-8")
+    settings_text = settings_text.replace("host = ", "host = 178.130.53.117", 1)
+    settings_text = settings_text.replace("port = ", "port = 1609", 1)
+    settings_file.write_text(settings_text, encoding="utf-8", newline="\\n")
+
+selected_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/util/SelectedGameServer.java"
+selected_text = selected_file.read_text(encoding="utf-8")
+selected_text = selected_text.replace('name.isEmpty() ? "AXIOM" : name',
+                                      'name.isEmpty() ? "Питер" : name', 1)
+selected_file.write_text(selected_text, encoding="utf-8", newline="\\n")
+
 main_file = source_root / "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java"
 text = main_file.read_text(encoding="utf-8")
 
@@ -53,6 +107,7 @@ new_guard = '''    public final void startLoadGameFiles() {
 if text.count(old_guard) != 1:
     raise SystemExit("Could not uniquely locate MainFragment cache guard")
 text = text.replace(old_guard, new_guard, 1)
+text = text.replace('"RUSSIA RP | #1"', '"Питер"')
 main_file.write_text(text, encoding="utf-8", newline="\n")
 
 # The native cache root is getExternalFilesDir(null). The cache ZIP wraps every asset
@@ -60,4 +115,5 @@ main_file.write_text(text, encoding="utf-8", newline="\n")
 # installs models/, Textures/, audio/, etc. directly under this storage root.
 print("Installed RUSSIA RP downloader:", downloader_target)
 print("Installed detailed cache progress layout:", layout_target)
+print("Configured Piter server 178.130.53.117:1609 in launcher and native RakNet client.")
 print("Updated MainFragment to prepare SAMP/settings.ini before checking install state.")
