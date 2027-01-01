@@ -82,6 +82,14 @@ jobs:
           wrapper.chmod(0o755)
           PY
 
+      - name: Apply RUSSIA RP branding
+        run: |
+          cd "work/source/сурсы"
+          patch --batch --forward -p1 -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch" || true
+          cd "$GITHUB_WORKSPACE"
+          python3 patches/apply_russia_rp_cache_patch.py "work/source/сурсы"
+          echo "Brand and cache integration patches applied."
+
       - name: Inspect downloader, install check and native storage root
         run: |
           python3 - <<'PY' | tee source-inspect.txt
