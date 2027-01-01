@@ -50,8 +50,8 @@
         android:gravity="center_horizontal"
         android:text="Подготовка загрузки RUSSIA RP..."
         android:textColor="@color/white"
-        android:textSize="13sp"
-        android:maxLines="4"
+        android:textSize="12sp"
+        android:maxLines="5"
         app:layout_constraintBottom_toTopOf="@+id/loading_percent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
