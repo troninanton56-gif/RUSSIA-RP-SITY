@@ -127,6 +127,7 @@ public class DownloadFilesFragment extends Fragment {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         HttpURLConnection connection = null;
         long downloaded = 0L;
+        final long phaseStartedAt = android.os.SystemClock.elapsedRealtime();
         try {
             connection = (HttpURLConnection) new URL(DOWNLOAD_URL).openConnection();
             connection.setInstanceFollowRedirects(true);
@@ -160,7 +161,8 @@ public class DownloadFilesFragment extends Fragment {
                     if (now - lastUiUpdate >= 250L) {
                         lastUiUpdate = now;
                         int percent = (int) Math.min(49L, downloaded * 50L / EXPECTED_ZIP_BYTES);
-                        postProgress("Загрузка игровых файлов...", percent);
+                        postDetailedProgress("Скачивание игрового кэша", percent,
+                                downloaded, EXPECTED_ZIP_BYTES, 0, 0, phaseStartedAt);
                     }
                 }
             }
@@ -198,6 +200,7 @@ public class DownloadFilesFragment extends Fragment {
         long written = 0L;
         int entries = 0;
         int totalEntries = 0;
+        final long phaseStartedAt = android.os.SystemClock.elapsedRealtime();
 
         try (ZipInputStream input = new ZipInputStream(
                 new BufferedInputStream(new FileInputStream(zipFile)))) {
@@ -262,7 +265,8 @@ public class DownloadFilesFragment extends Fragment {
                             if (now - lastUiUpdate >= 250L) {
                                 lastUiUpdate = now;
                                 int percent = 50 + (int) Math.min(48L, written * 48L / EXPECTED_UNPACKED_BYTES);
-                                postProgress("Распаковка игровых файлов...", percent);
+                                postDetailedProgress("Распаковка игровых файлов", percent,
+                                        written, EXPECTED_UNPACKED_BYTES, entries, 217, phaseStartedAt);
                             }
                         }
                     }
@@ -388,6 +392,59 @@ public class DownloadFilesFragment extends Fragment {
             binding.loadingPercent.setText(String.format(Locale.US, "%d%%", percent));
             binding.progressBar.setProgress(percent);
         });
+    }
+
+    private void postDetailedProgress(String phase, int percent, long completedBytes,
+                                      long totalBytes, int completedFiles, int totalFiles,
+                                      long startedAt) {
+        final long elapsedMs = Math.max(1L,
+                android.os.SystemClock.elapsedRealtime() - startedAt);
+        final long bytesPerSecond = completedBytes * 1000L / elapsedMs;
+        final long remainingBytes = Math.max(0L, totalBytes - completedBytes);
+        final long etaSeconds = bytesPerSecond > 0L
+                ? (remainingBytes + bytesPerSecond - 1L) / bytesPerSecond : -1L;
+
+        StringBuilder details = new StringBuilder(phase);
+        details.append("\\n").append(formatBytes(completedBytes))
+                .append(" / ").append(formatBytes(totalBytes));
+        if (totalFiles > 0) {
+            details.append("\\nФайлов готово: ").append(completedFiles)
+                    .append(" из ").append(totalFiles)
+                    .append("\\nОсталось файлов: ").append(Math.max(0, totalFiles - completedFiles));
+        }
+        if (bytesPerSecond > 0L) {
+            details.append("\\nСкорость: ").append(formatBytes(bytesPerSecond)).append("/с");
+        }
+
+        final String detailText = details.toString();
+        final String etaText = etaSeconds < 0L
+                ? "расчёт времени" : "осталось " + formatDuration(etaSeconds);
+        postUi(() -> {
+            if (binding == null) return;
+            binding.loadingText.setText(detailText);
+            binding.loadingPercent.setText(String.format(Locale.US, "%d%% · %s", percent, etaText));
+            binding.progressBar.setProgress(percent);
+        });
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " Б";
+        double value = bytes;
+        String[] units = {"Б", "КБ", "МБ", "ГБ"};
+        int unit = 0;
+        while (value >= 1024.0 && unit < units.length - 1) {
+            value /= 1024.0;
+            unit++;
+        }
+        return String.format(Locale.US, unit >= 2 ? "%.1f %s" : "%.0f %s", value, units[unit]);
+    }
+
+    private static String formatDuration(long seconds) {
+        if (seconds < 60L) return seconds + " сек.";
+        long minutes = seconds / 60L;
+        if (minutes < 60L) return minutes + " мин. " + (seconds % 60L) + " сек.";
+        long hours = minutes / 60L;
+        return hours + " ч. " + (minutes % 60L) + " мин.";
     }
 
     private void showInstalled() {
