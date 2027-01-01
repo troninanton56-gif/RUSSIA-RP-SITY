@@ -45,79 +45,79 @@ jobs:
                       raise SystemExit("Unsafe source ZIP path: " + item.filename)
               z.extractall("work/source")
           with zipfile.ZipFile("files.zip") as z:
-              names = set(z.namelist())
-              required = ["files/models/imglist.dat", "files/Textures/archives.dat"]
+              names = {p.lower() for p in z.namelist()}
+              required = ["files/models/imglist.dat", "files/textures/archives.dat"]
               for path in required:
-                  matches = [p for p in names if p.lower() == path.lower()]
-                  print(path, "FOUND" if matches else "MISSING", matches[:2])
+                  print(path, "FOUND" if path in names else "MISSING")
+              if any(path not in names for path in required):
+                  raise SystemExit("The game cache archive is missing a required native-cache manifest")
               print("cache_file_count", len(names))
-              print("cache_top", sorted({p.split("/", 2)[1] for p in names if p.count("/") >= 1})[:80])
-              print("cache_sample_models", [p for p in names if "/models/" in p.lower()][:20])
+              print("cache_total_uncompressed", sum(i.file_size for i in z.infolist()))
           PY
           test -f "work/source/сурсы/gradlew"
           test -f "work/source/сурсы/app/build.gradle"
 
       - name: Normalize project line endings
         run: |
+          set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
           root = Path("work/source/сурсы")
-          for p in [root / "gradlew", *root.glob("**/*.java"), *root.glob("**/*.kt"), *root.glob("**/*.xml"), *root.glob("**/*.gradle"), *root.glob("**/*.properties"), *root.glob("**/*.cpp"), *root.glob("**/*.h")]:
+          count = 0
+          files = [root / "gradlew"]
+          for pattern in ("**/*.java","**/*.kt","**/*.xml","**/*.gradle","**/*.properties","**/*.cpp","**/*.h"):
+              files.extend(root.glob(pattern))
+          for p in files:
               if p.is_file():
                   raw = p.read_bytes()
                   if b"\\r" in raw:
-                      p.write_bytes(raw.replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n"))
-          (root / "gradlew").chmod(0o755)
+                      p.write_bytes(raw.replace(b"\\r\\n",b"\\n").replace(b"\\r",b"\\n"))
+                      count += 1
+          wrapper = root / "gradlew"
+          print("normalized_files", count)
+          print("gradlew_header", repr(wrapper.read_bytes()[:48]))
+          if b"\\r" in wrapper.read_bytes()[:128]:
+              raise SystemExit("Gradle wrapper still contains CR characters")
+          wrapper.chmod(0o755)
           PY
 
-      - name: Inspect existing downloader and native cache root
+      - name: Inspect downloader and native cache root
         run: |
           python3 - <<'PY' | tee source-inspect.txt
           from pathlib import Path
-          import re
           root = Path("work/source/сурсы")
           java = root / "app/src/main/java"
-          # Print full current downloader implementation.
-          for p in java.rglob("DownloadFilesFragment.java"):
-              print("\\n===== FULL", p.relative_to(root), "=====")
-              print(p.read_text(errors="replace")[:40000])
-          # Print Utils class and its cache helpers.
-          for p in java.rglob("Utils.java"):
-              text = p.read_text(errors="replace")
-              if "hasNewCache" in text or "class Utils" in text:
-                  print("\\n===== UTILS", p.relative_to(root), "=====")
-                  lines = text.splitlines()
-                  for i, line in enumerate(lines):
-                      if re.search(r'hasNewCache|cache|filesDir|external', line, re.I):
-                          lo, hi = max(0, i-8), min(len(lines), i+16)
-                          print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
-          # Inspect Play handler and cache-install invocation.
-          for rel in ("app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
+          for p in java.rglob("*.java"):
+              try: data = p.read_text(errors="replace")
+              except Exception: continue
+              if "hasNewCache" in data:
+                  print("\\n===== HAS NEW CACHE", p.relative_to(root), "=====")
+                  print(data[:16000])
+          for rel in ("app/src/main/java/com/multirium/mobile/launcher/fragments/DownloadFilesFragment.java",
+                      "app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
                       "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java"):
               p = root / rel
-              if not p.exists(): continue
-              lines = p.read_text(errors="replace").splitlines()
-              print("\\n===== PLAY / DOWNLOAD FLOW", rel, "=====")
-              ranges = []
-              for i, line in enumerate(lines):
-                  if re.search(r'onPlayPressed|startLoadGameFiles|startGame\(|ProcessConnecting|new DownloadFilesFragment|hasNewCache', line):
-                      ranges.append((max(0,i-18), min(len(lines),i+65)))
-              merged = []
-              for lo,hi in ranges:
-                  if merged and lo <= merged[-1][1]: merged[-1]=(merged[-1][0],max(hi,merged[-1][1]))
-                  else: merged.append((lo,hi))
-              for lo,hi in merged:
-                  print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
-          # Print where native storage root is initialized/assigned.
+              if p.exists():
+                  lines=p.read_text(errors="replace").splitlines()
+                  print("\\n===== FILE", rel, "=====")
+                  if "DownloadFilesFragment" in rel:
+                      print("\\n".join(f"{i+1}: {line}" for i,line in enumerate(lines)))
+                  else:
+                      windows=[]
+                      for i,line in enumerate(lines):
+                          if any(k in line for k in ("onPlayPressed","startLoadGameFiles","startGameTimer","ProcessConnecting","startGame()")):
+                              windows.append((max(0,i-15),min(len(lines),i+55)))
+                      for lo,hi in windows:
+                          print("\\n".join(f"{i+1}: {lines[i]}" for i in range(lo,hi)))
           for p in (root / "app/src/main/cpp").rglob("*"):
               if not p.is_file() or p.suffix not in (".cpp",".h"): continue
               try: lines=p.read_text(errors="replace").splitlines()
               except Exception: continue
-              hits=[i for i,line in enumerate(lines) if re.search(r'g_pszStorage\\s*=|g_pszStorage\\)|g_pszStorage,', line)]
+              hits=[i for i,line in enumerate(lines) if "g_pszStorage" in line]
               if hits:
                   print("\\n===== NATIVE ROOT", p.relative_to(root), "=====")
                   for i in hits:
-                      print("\\n".join(f"{n+1}: {lines[n]}" for n in range(max(0,i-5),min(len(lines),i+8))))
+                      print("\\n".join(f"{n+1}: {lines[n]}" for n in range(max(0,i-4),min(len(lines),i+6))))
           PY
 
       - name: Build debug APK
