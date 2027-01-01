@@ -162,7 +162,7 @@ public class DownloadFilesFragment extends Fragment {
                         lastUiUpdate = now;
                         int percent = (int) Math.min(49L, downloaded * 50L / EXPECTED_ZIP_BYTES);
                         postDetailedProgress("Скачивание игрового кэша", percent,
-                                downloaded, EXPECTED_ZIP_BYTES, 0, 0, phaseStartedAt);
+                                downloaded, EXPECTED_ZIP_BYTES, -1, 217, phaseStartedAt);
                     }
                 }
             }
@@ -408,9 +408,13 @@ public class DownloadFilesFragment extends Fragment {
         details.append("\\n").append(formatBytes(completedBytes))
                 .append(" / ").append(formatBytes(totalBytes));
         if (totalFiles > 0) {
-            details.append("\\nФайлов готово: ").append(completedFiles)
-                    .append(" из ").append(totalFiles)
-                    .append("\\nОсталось файлов: ").append(Math.max(0, totalFiles - completedFiles));
+            if (completedFiles < 0) {
+                details.append("\\nФайлов к установке: ").append(totalFiles);
+            } else {
+                details.append("\\nФайлов распаковано: ").append(completedFiles)
+                        .append(" из ").append(totalFiles)
+                        .append("\\nОсталось файлов: ").append(Math.max(0, totalFiles - completedFiles));
+            }
         }
         if (bytesPerSecond > 0L) {
             details.append("\\nСкорость: ").append(formatBytes(bytesPerSecond)).append("/с");
@@ -418,7 +422,7 @@ public class DownloadFilesFragment extends Fragment {
 
         final String detailText = details.toString();
         final String etaText = etaSeconds < 0L
-                ? "расчёт времени" : "осталось " + formatDuration(etaSeconds);
+                ? "расчёт времени" : "≈ " + formatDuration(etaSeconds);
         postUi(() -> {
             if (binding == null) return;
             binding.loadingText.setText(detailText);
@@ -441,8 +445,8 @@ public class DownloadFilesFragment extends Fragment {
 
     private static String formatDuration(long seconds) {
         if (seconds < 60L) return seconds + " сек.";
-        long minutes = seconds / 60L;
-        if (minutes < 60L) return minutes + " мин. " + (seconds % 60L) + " сек.";
+        long minutes = (seconds + 59L) / 60L;
+        if (minutes < 60L) return minutes + " мин.";
         long hours = minutes / 60L;
         return hours + " ч. " + (minutes % 60L) + " мин.";
     }
