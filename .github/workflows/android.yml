@@ -47,57 +47,84 @@ jobs:
           PY
           test -f "work/source/сурсы/gradlew"
           test -f "work/source/сурсы/app/build.gradle"
+
+      - name: Normalize source line endings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("work/source/сурсы")
+          rels = [
+            "gradlew",
+            "app/src/main/java/com/multirium/mobile/core/Samp.java",
+            "app/src/main/java/com/multirium/mobile/gui/LoadingScreen.kt",
+            "app/src/main/java/com/multirium/mobile/gui/hud/HudManager.java",
+            "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt",
+            "app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
+            "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java",
+            "app/src/main/res/layout/game_load_screen.xml",
+            "app/src/main/res/layout/launcher_container.xml",
+            "app/src/main/res/layout/launcher_main.xml",
+            "app/src/main/res/layout/lr40_launcher_main.xml",
+            "app/src/main/res/values/strings.xml",
+          ]
+          for rel in rels:
+              p = root / rel
+              if not p.exists():
+                  raise SystemExit("Expected project file missing: " + rel)
+              p.write_bytes(p.read_bytes().replace(b"\\r\\n", b"\\n").replace(b"\\r", b"\\n"))
+          PY
           chmod +x "work/source/сурсы/gradlew"
 
-      - name: Inspect launcher integration points
+      - name: Inspect exact launcher and game-cache paths
         run: |
           python3 - <<'PY' | tee source-inspect.txt
           from pathlib import Path
           import re
           root = Path("work/source/сурсы")
-          for rel in ("settings.gradle", "build.gradle", "gradle.properties",
-                      "app/build.gradle", "app/src/main/AndroidManifest.xml",
-                      "app/src/main/cpp/multirium/game/core/CachePaths.h",
-                      "app/src/main/cpp/multirium/game/core/CachePaths.cpp"):
+          selected = [
+            "app/src/main/java/com/multirium/mobile/launcher/MainActivity.kt",
+            "app/src/main/java/com/multirium/mobile/launcher/MainScreen.java",
+            "app/src/main/java/com/multirium/mobile/launcher/fragments/MainFragment.java",
+            "app/src/main/java/com/multirium/mobile/core/Samp.java",
+            "app/src/main/cpp/multirium/game/core/CachePaths.cpp",
+          ]
+          rx = re.compile(r'onPlayPressed|startActivity|GTASA|GameActivity|filesDir|getExternalFilesDir|getExternalStorageDirectory|CachePaths::|NewCache|imglist.dat|FileDownloader|DownloadManager|ZipInputStream|download', re.I)
+          for rel in selected:
               p = root / rel
               print("\\n===== " + rel + " =====")
-              if p.exists():
-                  print(p.read_text(errors="replace")[:18000])
-              else:
+              if not p.exists():
                   print("MISSING")
-          print("\\n===== RELEVANT JAVA/KOTLIN REFERENCES =====")
-          patterns = re.compile(r'onPlayPressed|download|cache|getExternalFilesDir|getFilesDir|filesDir|ZipInputStream|unzip|GTASA|GameActivity', re.I)
-          files = sorted((root / "app/src/main").rglob("*"))
-          count = 0
-          for p in files:
-              if p.suffix not in (".kt", ".java", ".cpp", ".h"):
                   continue
-              try: lines = p.read_text(errors="replace").splitlines()
-              except Exception: continue
-              matches = [i for i, line in enumerate(lines) if patterns.search(line)]
-              if not matches: continue
-              print("\\n---", p.relative_to(root), "---")
+              lines = p.read_text(errors="replace").splitlines()
+              hits = [i for i, line in enumerate(lines) if rx.search(line)]
+              if not hits:
+                  print("NO MATCHES")
               emitted = set()
-              for i in matches:
-                  for j in range(max(0, i-2), min(len(lines), i+3)):
+              for i in hits:
+                  for j in range(max(0, i-6), min(len(lines), i+10)):
                       if j not in emitted:
                           print(f"{j+1}: {lines[j]}")
                           emitted.add(j)
-                  count += 1
-                  if count >= 120:
-                      print("MATCH LIMIT REACHED")
-                      raise SystemExit(0)
+          print("\\n===== JAVA/KOTLIN FILES WITH DOWNLOAD/CACHE NAMES =====")
+          for p in sorted((root / "app/src/main/java").rglob("*")):
+              if p.is_file() and re.search(r'down|cache|update|install|file', p.name, re.I):
+                  print(p.relative_to(root))
+          print("\\n===== NATIVE CACHE PATH CALL SITES =====")
+          for p in (root / "app/src/main/cpp").rglob("*"):
+              if not p.is_file() or p.suffix not in (".cpp", ".h"): continue
+              try: lines = p.read_text(errors="replace").splitlines()
+              except Exception: continue
+              for i, line in enumerate(lines):
+                  if "CachePaths::" in line or "NewCache(" in line:
+                      print(f"{p.relative_to(root)}:{i+1}: {line.strip()}")
           PY
 
       - name: Apply saved RUSSIA RP branding patch
         run: |
           set -e
           cd "work/source/сурсы"
-          if patch -p1 --dry-run -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"; then
-            patch -p1 -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"
-          else
-            echo "Saved branding patch does not match these exact source files."
-          fi
+          patch -p1 --dry-run -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"
+          patch -p1 -i "$GITHUB_WORKSPACE/patches/RUSSIA-RP-SITY-Launcher.patch"
 
       - name: Build debug APK
         working-directory: work/source/сурсы
