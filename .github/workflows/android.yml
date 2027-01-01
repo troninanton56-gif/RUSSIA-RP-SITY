@@ -35,7 +35,7 @@ jobs:
           curl -L --fail --retry 3 -o default.zip "https://github.com/troninanton56-gif/RUSSIA-RP-SITY/releases/download/v1.0.0/default.zip"
           curl -L --fail --retry 3 -o files.zip "https://github.com/troninanton56-gif/RUSSIA-RP-SITY/releases/download/v1.0.0/files.zip"
           echo "4959813469acb8049b3f06f614df432d79e4df37ffa9fedb1c2d85615910a5f2  default.zip" | sha256sum -c -
-          echo "e4c479afb78f664c53c8d17f0e782f8c3f5733dbc97a710ecea24a1c8e6e1ccd  files.zip" | sha256sum -c -
+          echo "e4c479afb78f664c53c8d17f0e782f8c3f5733dbc97a710ecea24a1c8a6e1ccd  files.zip" | sha256sum -c -
           mkdir -p work/source
           python3 - <<'PY'
           import zipfile
